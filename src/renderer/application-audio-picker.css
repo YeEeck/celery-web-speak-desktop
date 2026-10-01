@@ -144,6 +144,12 @@ h1 {
   object-fit: contain;
 }
 
+/* 最小化窗口在 Chromium 下拿不到像素，但仍可采集；这里只做提示，不隐藏来源。 */
+.thumbnail-placeholder {
+  color: #7a8087;
+  font-size: 12px;
+}
+
 .source-label {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
