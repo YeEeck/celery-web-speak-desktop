@@ -40,7 +40,7 @@ const ERROR_MESSAGES: Record<ApplicationAudioErrorCode, string> = {
 }
 
 export class ApplicationAudioCoordinator {
-  private readonly picker = new ApplicationAudioPicker()
+  private readonly picker: ApplicationAudioPicker
   private remote: RemoteBinding | null = null
   private snapshot: ApplicationAudioSnapshot = {
     sessionId: null,
@@ -56,6 +56,7 @@ export class ApplicationAudioCoordinator {
   private lifecycleRevision = 0
 
   constructor(private readonly logger: Logger) {
+    this.picker = new ApplicationAudioPicker(logger)
     ipcMain.handle(APPLICATION_AUDIO_CHANNELS.hello, (event, input: unknown) => (
       this.enqueue(() => this.hello(event, input))
     ))
