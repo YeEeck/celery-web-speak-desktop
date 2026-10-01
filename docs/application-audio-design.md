@@ -205,9 +205,18 @@ Main 使用严格解析器取得 HWND。解析结果必须是正整数的十进�
 - 主远程窗口、本地壳窗口、设置窗口、菜单窗口和来源选择器自身。
 - Electron 所有已知本地 BrowserWindow 的 media source ID。
 - source ID 无法严格解析的条目。
-- 缩略图和标题都为空且无法向用户识别的无效来源。
 
 不根据窗口标题字符串过滤自身窗口，避免同名窗口绕过。
+
+**窗口标题与缩略图不参与准入判定。** 候选判据只有两条结构性事实：source ID 能严格解析出 HWND，且不属于本应用自身的窗口。
+
+理由：最小化窗口在 Chromium 下拿不到缩略图，窗口标题也可能为空。把二者中任意一个当作准入信号，都会静默丢弃仍然有效、仍可采集的窗口——最小化场景正是这样失效的。
+
+代价：结构性判据会放进部分实际不可采集的窗口。选择之后 worker 用同一 HWND 重新解析 PID 并启动采集，失效时以稳定错误码 `source_unavailable` 失败。让用户看到一个明确错误，好过窗口凭空消失。
+
+自身窗口排除只依赖 media source ID。不要改用 `WebContents.getMediaSourceId(dest)`：那是形如 `4cVtzSvibBBO+6vMAzpwAQ==` 的 tab 捕获令牌、仅 10 秒有效，与 `window:` 格式不同源，混入会污染排除集合。`BrowserWindow.getAllWindows()` 已覆盖含 `WebContentsView` 的宿主窗口，因为 view 不是独立的 `BrowserWindow`。
+
+来源枚举只有一条路径：Electron `desktopCapturer.getSources`。不要改用 Chrome DevTools Protocol：`Target.getTargets` 枚举的是渲染目标而非操作系统窗口（实测最小化、隐藏、最大化与聚焦后返回列表逐字节相同），`Target.targetId` 与 `WebContents.id` 无关，其 title 是 DOM 的 `document.title` 而非操作系统窗口标题，因此既不能作为枚举来源，也不能用于排除自身窗口。
 
 ### 界面
 
@@ -218,7 +227,8 @@ Main 使用严格解析器取得 HWND。解析结果必须是正整数的十进�
 - 标题过长时省略，不改变固定缩略图尺寸。
 - 提供取消与“共享音频”操作。
 - 双击来源等价于选中后确认。
-- 来源列表为空时显示本地错误状态与刷新操作。
+- 来源列表为空时显示本地错误状态与刷新操作。空态文案区分“Chromium 未枚举出窗口”与“枚举到了但全部被排除”，前者提示最小化窗口需先还原。
+- 缺少缩略图的来源显示占位提示，不隐藏或禁用该项。
 - 选择器关闭等价于取消，不报告错误通知。
 
 候选列表只进入本地选择器 renderer。选择完成后 Main 只向远程页面返回通用状态，不返回 title、name、thumbnail、appIcon、HWND、PID 或 executable path。
@@ -422,6 +432,8 @@ PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE
 
 不能把 `IsWindowVisible == false` 当作停止条件，因为最小化到托盘已确认需要继续采集。
 
+最小化状态只用于日志与选择器界面标注，绝不作为停止条件。`src/main/window-visibility.ts` 的 `classifyVisibility` 只做分类，不参与任何准入或停止判定。
+
 ## 会话生命周期
 
 ### 开始
@@ -471,6 +483,8 @@ Main 把原生 HRESULT 和异常映射为主设计定义的稳定错误码。日
 - utilityProcess 能力探测失败时记录启动阶段、退出码或超时类别；不得记录子进程环境变量值。
 - PCM block、欠载、过载和丢帧计数。
 - 清理是否完成。
+- 来源枚举的聚合计数（`application_audio_picker_sources`）：枚举总数、可选总数、按原因分类的丢弃数，以及无缩略图和无标题的条目数。这些计数用于区分“Chromium 未枚举出窗口”与“枚举到了但被过滤”，是判定最小化枚举缺陷归属的依据。
+- 选择器打开时宿主窗口的可见性分类（`application_audio_picker_opened`）。
 
 日志禁止记录：
 
@@ -510,6 +524,8 @@ Main 把原生 HRESULT 和异常映射为主设计定义的稳定错误码。日
 
 - source ID 严格解析与非法输入拒绝。
 - 自身窗口过滤不依赖标题。
+- 候选准入不依赖窗口标题或缩略图：标题为空、缩略图为空、二者皆空但 source ID 合法的候选仍可选。这是最小化窗口能够出现在列表里的前提。
+- 窗口可见性分类对 normal/minimized/hidden/unknown 的判定，以及窗口已销毁时不抛错。
 - sender、top frame、Origin 和 remote mode 校验。
 - sessionId/revision 旧消息丢弃。
 - start/pause/resume/stop 幂等与超时。
@@ -533,6 +549,7 @@ Main 把原生 HRESULT 和异常映射为主设计定义的稳定错误码。日
 - pause 停止输出，resume 恢复同一来源。
 - 目标窗口销毁或进程退出后稳定停止。
 - 最小化、隐藏和失焦不停止。
+- 已最小化的窗口仍出现在选择器候选列表中，且日志聚合计数可解释成因归属。
 - stop 后没有迟到 block。
 - utilityProcess 强制崩溃时主 Electron 应用保持运行。
 
