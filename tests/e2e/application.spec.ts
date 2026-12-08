@@ -131,7 +131,19 @@ test('当前 HTTP Origin 是安全上下文并自动取得麦克风', async () =
     await expect(menuPage.locator('body')).toHaveCSS('background-color', 'rgb(17, 18, 20)')
     expect(await menuPage.locator('.menu-item').first().evaluate((element) => element === document.activeElement)).toBe(false)
     await expect(menuPage.locator('.menu-item').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await menuPage.getByRole('menuitem', { name: '检查更新', exact: true }).click()
+
+    // 再次点击「更多」关闭菜单：它不能被重新打开，因此等待一段时间后仍然没有菜单窗口。
+    await page.getByRole('button', { name: '打开应用菜单' }).click()
+    await expect.poll(() => menuWindowCount(application)).toBe(0)
+    await page.waitForTimeout(500)
+    expect(await menuWindowCount(application)).toBe(0)
+
+    // 关闭之后仍然可以正常打开，菜单内容照旧。
+    await page.getByRole('button', { name: '打开应用菜单' }).click()
+    const reopenedMenu = await localWindow(application, 'menu.html')
+    await expect(reopenedMenu.getByRole('menuitem', { name: '切换服务器' })).toBeVisible()
+    await reopenedMenu.getByRole('menuitem', { name: '检查更新', exact: true }).click()
+    await expect.poll(() => menuWindowCount(application)).toBe(0)
 
     await expect(updateButton).toBeVisible()
     await expect(updateButton).toHaveAttribute('title', 'v9.9.9 可用')
@@ -678,6 +690,18 @@ async function restoreMainWindow(application: ElectronApplication, documentName:
     if (!window) throw new Error(`window ${name} was not found`)
     window.restore()
   }, documentName)
+}
+
+async function menuWindowCount(application: ElectronApplication): Promise<number> {
+  return application.evaluate(({ BrowserWindow }) => (
+    BrowserWindow.getAllWindows().filter((window) => {
+      try {
+        return new URL(window.webContents.getURL()).pathname.endsWith('/menu.html')
+      } catch {
+        return false
+      }
+    }).length
+  ))
 }
 
 async function localWindow(application: ElectronApplication, documentName: string): Promise<Page> {
