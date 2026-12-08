@@ -144,12 +144,15 @@ function registerWindowIpc(): void {
   ipcMain.handle(WINDOW_CHANNELS.showMenu, async (event, input: unknown) => {
     const window = assertWindowSender(event.sender)
     const position = normalizeMenuPosition(input, window)
-    const config = await store.load()
-    showApplicationMenu(window, position, {
-      remoteMode: !setupMode,
-      autoCheckUpdate: config?.autoCheckUpdate ?? true,
-      startupEntryVisible: startupEntry !== null,
-      startupEntryEnabled: startupEntry ? await startupEntry.isEnabled() : false,
+    // 菜单状态只在确认这次按下是打开之后才读取；关闭或吞并的按下不触碰配置与注册表。
+    await showApplicationMenu(window, position, async () => {
+      const config = await store.load()
+      return {
+        remoteMode: !setupMode,
+        autoCheckUpdate: config?.autoCheckUpdate ?? true,
+        startupEntryVisible: startupEntry !== null,
+        startupEntryEnabled: startupEntry ? await startupEntry.isEnabled() : false,
+      }
     })
   })
 }
