@@ -165,12 +165,17 @@ function createMenuWindow(
     height,
     show: false,
     frame: false,
+    // 透明窗口让入场缩放由页面自己完成：缩小过程中窗口外缘透出下层，而不是
+    // 露出一块底色。无边框是 Windows 上透明窗口的前提，尺寸固定所以不涉及
+    // "透明窗口不可调整大小"的限制。
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
     resizable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
-    backgroundColor: '#111214',
     webPreferences: {
       preload: path.join(currentDirectory, '..', 'preload', 'menu.cjs'),
       nodeIntegration: false,
@@ -185,6 +190,8 @@ function createMenuWindow(
     if (menu.isDestroyed()) return
     menu.show()
     menu.focus()
+    // 入场动画必须等窗口真正显示之后才开始，否则会在不可见的窗口里跑完。
+    menu.webContents.send(MENU_CHANNELS.shown)
     setTimeout(() => {
       if (!menu.isDestroyed()) {
         menu.on('blur', () => {
