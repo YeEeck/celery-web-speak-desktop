@@ -618,12 +618,12 @@ async function expectMenuEntranceSettled(page: Page): Promise<void> {
   // 缩放淡入确实挂在菜单表面上，并且从缩小态出发：配合锚定在靠按钮的角上，
   // 观感才是“从按钮里长出来”，而不是从自身中心向四周放大。
   expect(await body.evaluate((element) => getComputedStyle(element).animationName)).toBe('menu-enter')
-  expect(await body.evaluate((element) => getComputedStyle(element).animationDuration)).toBe('0.14s')
+  expect(await body.evaluate((element) => getComputedStyle(element).animationDuration)).toBe('0.16s')
   expect(await body.evaluate((element) => element.getAnimations().flatMap((animation) => (
     animation.effect && 'getKeyframes' in animation.effect
       ? animation.effect.getKeyframes().map((frame) => frame.transform)
       : []
-  )))).toEqual(['scale(0.94)', 'none'])
+  )))).toEqual(['scale(0.9)', 'none'])
   // 窗口是透明的，页面不铺画布底色：深色表面只由菜单容器绘制，缩放时外缘透出下层。
   // body 一旦带上背景就会被提升成画布背景，这条断言守着那次回退。
   await expect(page.locator('html')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')

@@ -24,21 +24,25 @@ body {
  * 入场动效的起点：缩小并透明，缩放原点固定在右上角——「更多」按钮始终在菜单上方
  * 偏右，菜单因此像从按钮里长出来，而不是从自身中心向四周放大。
  * 动画要等主进程通知窗口已经显示之后才会挂上（见 menu.js）。
+ *
+ * 曲线取缓起缓收而不是更常见的急起缓收：菜单只有 220px 宽，终点差值也很小，
+ * 急起曲线会把主要位移压在前 1/5 时长里、看上去等于瞬间出现。缓起让每一帧的
+ * 尺寸都还在变化，140ms 上下的整体时长才读得出“展开”。
  */
 body {
   opacity: 0;
-  transform: scale(0.94);
+  transform: scale(0.9);
   transform-origin: top right;
 }
 
 body.menu-visible {
-  animation: menu-enter 140ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: menu-enter 160ms cubic-bezier(0.2, 0, 0.2, 1) both;
 }
 
 @keyframes menu-enter {
   from {
     opacity: 0;
-    transform: scale(0.94);
+    transform: scale(0.9);
   }
 
   to {
