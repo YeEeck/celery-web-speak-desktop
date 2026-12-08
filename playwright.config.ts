@@ -10,5 +10,8 @@ export default defineConfig({
   reporter: 'line',
   use: {
     trace: 'retain-on-failure',
+    // 菜单入场动画在“减少动态效果”下会直接呈现终态；固定成 no-preference，
+    // 断言才不会随运行机器的辅助功能设置摆动。
+    reducedMotion: 'no-preference',
   },
 })

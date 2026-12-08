@@ -56,10 +56,11 @@ test('首次启动显示可用的服务器配置窗口', async () => {
 
     await page.getByRole('button', { name: '打开应用菜单' }).click()
     const menuPage = await localWindow(application, 'menu.html')
+    await expectMenuEntranceSettled(menuPage)
+    expect(await menuWindowBackground(application)).toBe('#000000')
     await expect(menuPage.getByRole('menuitem', { name: '关于 Celery Web Speak' })).toBeVisible()
     await expect(menuPage.getByRole('menuitem', { name: '切换服务器' })).toHaveCount(0)
     await expectMenuFitsViewport(menuPage)
-    await expect(menuPage.locator('body')).toHaveCSS('background-color', 'rgb(17, 18, 20)')
     expect(await menuPage.locator('.menu-item').first().evaluate((element) => element === document.activeElement)).toBe(false)
     await expect(menuPage.locator('.menu-item').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
 
@@ -125,13 +126,27 @@ test('当前 HTTP Origin 是安全上下文并自动取得麦克风', async () =
 
     await page.getByRole('button', { name: '打开应用菜单' }).click()
     const menuPage = await localWindow(application, 'menu.html')
+    await expectMenuEntranceSettled(menuPage)
+    expect(await menuWindowBackground(application)).toBe('#000000')
     await expect(menuPage.getByRole('menuitem', { name: '切换服务器' })).toBeVisible()
     await expect(menuPage.getByRole('menuitem', { name: '重新加载 Ctrl+R' })).toBeVisible()
     await expectMenuFitsViewport(menuPage)
-    await expect(menuPage.locator('body')).toHaveCSS('background-color', 'rgb(17, 18, 20)')
     expect(await menuPage.locator('.menu-item').first().evaluate((element) => element === document.activeElement)).toBe(false)
     await expect(menuPage.locator('.menu-item').first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-    await menuPage.getByRole('menuitem', { name: '检查更新', exact: true }).click()
+
+    // 再次点击「更多」关闭菜单：它不能被重新打开，因此等待一段时间后仍然没有菜单窗口。
+    await page.getByRole('button', { name: '打开应用菜单' }).click()
+    await expect.poll(() => menuWindowCount(application)).toBe(0)
+    await page.waitForTimeout(500)
+    expect(await menuWindowCount(application)).toBe(0)
+
+    // 关闭之后仍然可以正常打开，菜单内容照旧。
+    await page.getByRole('button', { name: '打开应用菜单' }).click()
+    const reopenedMenu = await localWindow(application, 'menu.html')
+    await expectMenuEntranceSettled(reopenedMenu)
+    await expect(reopenedMenu.getByRole('menuitem', { name: '切换服务器' })).toBeVisible()
+    await reopenedMenu.getByRole('menuitem', { name: '检查更新', exact: true }).click()
+    await expect.poll(() => menuWindowCount(application)).toBe(0)
 
     await expect(updateButton).toBeVisible()
     await expect(updateButton).toHaveAttribute('title', 'v9.9.9 可用')
@@ -586,21 +601,67 @@ interface MainWindowState {
   normalBounds: { x: number; y: number; width: number; height: number }
 }
 
+/**
+ * 等待菜单入场动画收尾并检查终态。
+ *
+ * 缩放过程中的 rect 偏小，几何断言必须等它落定；终态由渲染层在动画结束后打上
+ * `data-menu-phase="idle"`。缩放原点固定在菜单右上角，也就是「更多」按钮下方那一角。
+ */
+async function expectMenuEntranceSettled(page: Page): Promise<void> {
+  const body = page.locator('body')
+  await expect(body).toHaveAttribute('data-menu-phase', 'idle')
+  await expect(body).toHaveCSS('opacity', '1')
+  // 终态表面正好铺满窗口：动画没有残留缩放（计算值可能是 none，也可能是单位矩阵）。
+  expect(await body.evaluate((element) => element.getBoundingClientRect().width))
+    .toBe(await body.evaluate(() => window.innerWidth))
+  expect(await body.evaluate((element) => getComputedStyle(element).transformOrigin.split(' ')[1])).toBe('0px')
+  // 缩放淡入确实挂在菜单表面上，并且从缩小态出发：配合锚定在靠按钮的角上，
+  // 观感才是“从按钮里长出来”，而不是从自身中心向四周放大。
+  expect(await body.evaluate((element) => getComputedStyle(element).animationName)).toBe('menu-enter')
+  expect(await body.evaluate((element) => getComputedStyle(element).animationDuration)).toBe('0.16s')
+  expect(await body.evaluate((element) => element.getAnimations().flatMap((animation) => (
+    animation.effect && 'getKeyframes' in animation.effect
+      ? animation.effect.getKeyframes().map((frame) => frame.transform)
+      : []
+  )))).toEqual(['scale(0.9)', 'none'])
+  // 窗口是透明的，页面不铺画布底色：深色表面只由菜单容器绘制，缩放时外缘透出下层。
+  // body 一旦带上背景就会被提升成画布背景，这条断言守着那次回退。
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(body).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(page.locator('.application-menu')).toHaveCSS('background-color', 'rgb(17, 18, 20)')
+}
+
+/** 菜单窗口的 RGB 底色（Electron 不返回 alpha，透明窗口在这里读作 `#000000`）。 */
+async function menuWindowBackground(application: ElectronApplication): Promise<string | null> {
+  return application.evaluate(({ BrowserWindow }) => {
+    const menu = BrowserWindow.getAllWindows().find((window) => {
+      try {
+        return new URL(window.webContents.getURL()).pathname.endsWith('/menu.html')
+      } catch {
+        return false
+      }
+    })
+    return menu ? menu.getBackgroundColor() : null
+  })
+}
+
 async function expectMenuFitsViewport(page: Page): Promise<void> {
   const metrics = await page.evaluate(() => {
     const items = [...document.querySelectorAll('.menu-item')]
       .filter((item) => getComputedStyle(item).display !== 'none')
     const last = items.at(-1)
     if (!last) throw new Error('menu has no visible items')
+    const surface = document.querySelector('.application-menu')
+    if (!surface) throw new Error('menu surface was not found')
     const rect = last.getBoundingClientRect()
-    const body = getComputedStyle(document.body)
+    const surfaceStyle = getComputedStyle(surface)
     return {
       bottom: rect.bottom,
       viewport: window.innerHeight,
-      bottomInset: parseFloat(body.paddingBottom) + parseFloat(body.borderBottomWidth),
+      bottomInset: parseFloat(surfaceStyle.paddingBottom) + parseFloat(surfaceStyle.borderBottomWidth),
     }
   })
-  // 最后一项完整可见，且底部只留 body 的内边距/边框，没有被裁切或多余空白。
+  // 最后一项完整可见，且底部只留菜单容器的内边距/边框，没有被裁切或多余空白。
   expect(metrics.bottom).toBeLessThanOrEqual(metrics.viewport)
   expect(metrics.viewport - metrics.bottom).toBeCloseTo(metrics.bottomInset, 0)
 }
@@ -678,6 +739,18 @@ async function restoreMainWindow(application: ElectronApplication, documentName:
     if (!window) throw new Error(`window ${name} was not found`)
     window.restore()
   }, documentName)
+}
+
+async function menuWindowCount(application: ElectronApplication): Promise<number> {
+  return application.evaluate(({ BrowserWindow }) => (
+    BrowserWindow.getAllWindows().filter((window) => {
+      try {
+        return new URL(window.webContents.getURL()).pathname.endsWith('/menu.html')
+      } catch {
+        return false
+      }
+    }).length
+  ))
 }
 
 async function localWindow(application: ElectronApplication, documentName: string): Promise<Page> {

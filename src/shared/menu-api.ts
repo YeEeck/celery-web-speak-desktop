@@ -4,6 +4,7 @@ export const MENU_CHANNELS = {
   execute: 'menu:execute',
   dismiss: 'menu:dismiss',
   getState: 'menu:get-state',
+  shown: 'menu:shown',
 } as const
 
 export interface MenuState {

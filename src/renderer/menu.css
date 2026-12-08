@@ -2,7 +2,7 @@
   color-scheme: dark;
   font-family: Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
   color: #dbdee1;
-  background: #111214;
+  background: transparent;
   font-synthesis: none;
 }
 
@@ -10,25 +10,67 @@
   box-sizing: border-box;
 }
 
+/* 窗口是透明的：画布不铺任何底色，缩放时外缘透出下层而不是底衬。 */
 html,
 body {
   width: 100%;
   height: 100%;
   margin: 0;
   overflow: hidden;
-  background: #111214;
+  background: transparent;
 }
 
+/*
+ * 入场动效的起点：缩小并透明，缩放原点固定在右上角——「更多」按钮始终在菜单上方
+ * 偏右，菜单因此像从按钮里长出来，而不是从自身中心向四周放大。
+ * 动画要等主进程通知窗口已经显示之后才会挂上（见 menu.js）。
+ *
+ * 曲线取缓起缓收而不是更常见的急起缓收：菜单只有 220px 宽，终点差值也很小，
+ * 急起曲线会把主要位移压在前 1/5 时长里、看上去等于瞬间出现。缓起让每一帧的
+ * 尺寸都还在变化，140ms 上下的整体时长才读得出“展开”。
+ */
 body {
-  padding: 6px;
-  border: 1px solid #35373c;
-  border-radius: 4px;
+  opacity: 0;
+  transform: scale(0.9);
+  transform-origin: top right;
 }
 
+body.menu-visible {
+  animation: menu-enter 160ms cubic-bezier(0.2, 0, 0.2, 1) both;
+}
+
+@keyframes menu-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.menu-visible {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/*
+ * 深色表面由菜单容器自己绘制，不再挂在 body 上：body 的背景会被提升成画布背景，
+ * 那样缩放中的窗口外缘仍会是一块底色，透明窗口就白改了。
+ */
 .application-menu {
   display: flex;
   height: 100%;
   flex-direction: column;
+  padding: 6px;
+  border: 1px solid #35373c;
+  border-radius: 4px;
+  background: #111214;
 }
 
 .menu-item {

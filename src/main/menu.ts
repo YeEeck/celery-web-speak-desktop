@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen } from 'electron'
 import { MENU_CHANNELS, type ApplicationMenuAction } from '../shared/menu-api.js'
 import type { WindowMenuPosition } from '../shared/window-api.js'
+import { MenuToggle, type MenuCloseReason } from './menu-state.js'
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
 const MENU_WIDTH = 220
@@ -31,7 +32,8 @@ export const MENU_LAYOUT: readonly MenuLayoutEntry[] = [
   { kind: 'item' }, // 退出
 ]
 
-let activeMenu: BrowserWindow | null = null
+const menuToggle = new MenuToggle()
+
 let menuChecks: Partial<Record<ApplicationMenuAction, boolean>> = {}
 let menuStartupEntryVisible = false
 
@@ -49,6 +51,8 @@ export interface ApplicationMenuOptions {
   startupEntryVisible: boolean
   startupEntryEnabled: boolean
 }
+
+export type MenuShowResult = 'opened' | 'dismissed'
 
 export function applicationMenuHeight(remoteMode: boolean, startupEntryVisible: boolean): number {
   return MENU_LAYOUT.reduce((height, entry) => {
@@ -72,7 +76,7 @@ export function registerApplicationMenuIpc(actions: MenuActions): void {
     const menu = assertMenuSender(event.sender)
     const parent = menu.getParentWindow()
     const action = normalizeMenuAction(input)
-    closeActiveMenu()
+    closeMenu('command')
 
     if (action === 'switch-server') actions.switchServer()
     else if (action === 'reload') actions.reload()
@@ -92,21 +96,59 @@ export function registerApplicationMenuIpc(actions: MenuActions): void {
 
   ipcMain.handle(MENU_CHANNELS.dismiss, (event) => {
     assertMenuSender(event.sender)
-    closeActiveMenu()
+    closeMenu('toggle')
   })
 }
 
-export function showApplicationMenu(
+/**
+ * 响应一次"更多"按钮按下。
+ *
+ * 菜单状态（配置、启动条目）要在确认这次按下确实是打开之后才读取，避免关闭路径
+ * 产生多余的磁盘与注册表访问；读取期间保持 opening，第二次按下即可取消这次打开。
+ */
+export async function showApplicationMenu(
   window: BrowserWindow,
   position: WindowMenuPosition,
-  options: ApplicationMenuOptions,
-): void {
-  closeActiveMenu()
+  resolveOptions: () => Promise<ApplicationMenuOptions>,
+  toggle: MenuToggle = menuToggle,
+): Promise<MenuShowResult> {
+  const press = toggle.press()
+  if (press.kind === 'swallow') return 'dismissed'
+  if (press.kind === 'dismiss') {
+    destroyMenuWindow(press.window)
+    return 'dismissed'
+  }
+
+  let options: ApplicationMenuOptions
+  try {
+    options = await resolveOptions()
+  } catch (error) {
+    if (toggle.isOpening()) destroyMenuWindow(toggle.close('external'))
+    throw error
+  }
+  // 读取期间用户又按了一次：这次打开已被取消，不再建窗口。
+  if (!toggle.isOpening()) return 'dismissed'
+
   menuChecks = {
     'toggle-auto-check': options.autoCheckUpdate,
     'toggle-autostart': options.startupEntryVisible && options.startupEntryEnabled,
   }
   menuStartupEntryVisible = options.startupEntryVisible
+  try {
+    toggle.attach(createMenuWindow(window, position, options, toggle))
+  } catch (error) {
+    destroyMenuWindow(toggle.close('external'))
+    throw error
+  }
+  return 'opened'
+}
+
+function createMenuWindow(
+  window: BrowserWindow,
+  position: WindowMenuPosition,
+  options: ApplicationMenuOptions,
+  toggle: MenuToggle,
+): BrowserWindow {
   const height = applicationMenuHeight(options.remoteMode, options.startupEntryVisible)
   const parentBounds = window.getBounds()
   const workArea = screen.getDisplayMatching(parentBounds).workArea
@@ -123,12 +165,17 @@ export function showApplicationMenu(
     height,
     show: false,
     frame: false,
+    // 透明窗口让入场缩放由页面自己完成：缩小过程中窗口外缘透出下层，而不是
+    // 露出一块底色。无边框是 Windows 上透明窗口的前提，尺寸固定所以不涉及
+    // "透明窗口不可调整大小"的限制。
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
     resizable: false,
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
-    backgroundColor: '#111214',
     webPreferences: {
       preload: path.join(currentDirectory, '..', 'preload', 'menu.cjs'),
       nodeIntegration: false,
@@ -139,21 +186,24 @@ export function showApplicationMenu(
   })
   // 非可调整窗口在 Windows 上会按非客户区再调整高度；锁定内容尺寸，保证按可见项算出的高度就是页面高度。
   menu.setContentSize(MENU_WIDTH, height)
-  activeMenu = menu
   menu.once('ready-to-show', () => {
     if (menu.isDestroyed()) return
     menu.show()
     menu.focus()
+    // 入场动画必须等窗口真正显示之后才开始，否则会在不可见的窗口里跑完。
+    menu.webContents.send(MENU_CHANNELS.shown)
     setTimeout(() => {
       if (!menu.isDestroyed()) {
         menu.on('blur', () => {
-          if (activeMenu === menu) closeActiveMenu()
+          // 只有仍属于本次会话的窗口才结束会话；旧窗口的 blur 不得影响新菜单。
+          if (toggle.activeWindow() === menu) destroyMenuWindow(toggle.close('blur'))
         })
       }
     }, 100)
   })
   menu.on('closed', () => {
-    if (activeMenu === menu) activeMenu = null
+    // 只结束仍然属于本次会话的窗口：切换会话后旧窗口的关闭不应影响新会话。
+    if (toggle.activeWindow() === menu) destroyMenuWindow(toggle.close('external'))
   })
   void menu.loadFile(path.join(currentDirectory, '..', 'renderer', 'menu.html'), {
     query: {
@@ -161,13 +211,23 @@ export function showApplicationMenu(
       autostart: options.startupEntryVisible ? '1' : '0',
     },
   })
+  return menu
+}
+
+function closeMenu(reason: MenuCloseReason): void {
+  destroyMenuWindow(menuToggle.close(reason))
+}
+
+function destroyMenuWindow(menu: BrowserWindow | null): void {
+  if (menu && !menu.isDestroyed()) menu.destroy()
 }
 
 function assertMenuSender(sender: Electron.WebContents): BrowserWindow {
-  if (!activeMenu || activeMenu.isDestroyed() || sender !== activeMenu.webContents) {
+  const menu = menuToggle.activeWindow()
+  if (!menu || menu.isDestroyed() || sender !== menu.webContents) {
     throw new Error('Menu commands are only available to the active application menu')
   }
-  return activeMenu
+  return menu
 }
 
 function normalizeMenuAction(input: unknown): ApplicationMenuAction {
@@ -188,12 +248,6 @@ function normalizeMenuAction(input: unknown): ApplicationMenuAction {
     return input
   }
   throw new Error('Unknown application menu action')
-}
-
-function closeActiveMenu(): void {
-  const menu = activeMenu
-  activeMenu = null
-  if (menu && !menu.isDestroyed()) menu.destroy()
 }
 
 function clamp(value: number, minimum: number, maximum: number): number {
