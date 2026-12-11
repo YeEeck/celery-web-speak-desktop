@@ -125,12 +125,24 @@ void app.whenReady().then(async () => {
     const ownWindowInNative = native.windows.some((window) => window.hwndDecimal === targetHwnd)
     const ownWindowInMerged = merged.some((source) => hwndOf(source.id) === targetHwnd)
 
+    let externalIconAvailable = false
+    if (externalNative?.executablePath) {
+      try {
+        const icon = await app.getFileIcon(externalNative.executablePath, { size: 'normal' })
+        externalIconAvailable = !icon.isEmpty()
+      } catch {
+        externalIconAvailable = false
+      }
+    }
+
     process.stdout.write(`${JSON.stringify({
       chromiumEnumerated: chromiumMinimized.length,
       chromiumMinimizedEnumerated: chromiumMinimized.some((source) => hwndOf(source.id) === targetHwnd),
       nativeSupported: native.supported,
       nativeEnumerated: native.windows.length,
       externalMinimizedEnumerated: Boolean(externalNative),
+      externalAppName: externalNative?.appName || null,
+      externalIconAvailable,
       mergedCandidateEnumerated: Boolean(externalMerged),
       ownWindowExcluded: !ownWindowInNative && !ownWindowInMerged,
     })}\n`)
@@ -145,6 +157,14 @@ void app.whenReady().then(async () => {
     }
     if (!externalMerged) {
       fail('外部最小化窗口未进入合并后的候选列表')
+      return
+    }
+    if (!externalMerged.appName) {
+      fail('外部最小化窗口缺少应用名称')
+      return
+    }
+    if (!externalIconAvailable) {
+      fail('外部最小化窗口缺少可用的应用图标')
       return
     }
     if (ownWindowInNative || ownWindowInMerged) {
