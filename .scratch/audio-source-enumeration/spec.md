@@ -82,3 +82,4 @@ wgc_capturer_win.cc:348] Source is not capturable.
 1. 01-minimized-window-enumeration.md — 收窄候选判据、最小化状态诊断与选择器反馈
 2. 02-minimized-window-native-enumeration.md — 原生枚举补全最小化窗口来源
 3. 03-source-app-identity.md — 选择器补充应用身份信息
+4. 04-picker-without-thumbnails.md — 来源选择器不再展示缩略图

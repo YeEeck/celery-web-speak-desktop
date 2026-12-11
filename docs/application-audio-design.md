@@ -184,13 +184,13 @@ Main 调用：
 desktopCapturer.getSources({
   types: ['window'],
   fetchWindowIcons: true,
-  thumbnailSize: { width: 320, height: 180 },
+  thumbnailSize: { width: 0, height: 0 },
 })
 ```
 
-只允许 `window:` source，不请求 `screen`。每次打开选择器重新获取快照，不持久化历史来源。
+只允许 `window:` source，不请求 `screen`。每次打开选择器重新获取快照，不持久化历史来源。`thumbnailSize` 固定为 0×0：选择器不展示缩略图，避免为目标窗口生成无用的像素。
 
-Electron 43.1.1 的 WGC 枚举实现不返回最小化窗口（实测 `CreateForWindow failed`，`Source is not capturable`），因此另调用既有原生模块的 `enumerateMinimizedWindows()` 补全：`EnumWindows` 只取 `IsIconic(hwnd) == true`、`IsWindowVisible`、有标题、非工具窗口、非 owner、非 DWM cloaked 且不属于本进程的顶层窗口，标题用 `SendMessageTimeoutW` 读取，HWND 以十进制字符串返回；同时返回版本资源中的应用名（`FileDescription`，回退 `ProductName`/文件名）和可执行文件路径，供选择器显示应用名并取应用图标。可见窗口仍只由 `desktopCapturer` 提供缩略图与应用图标。
+Electron 43.1.1 的 WGC 枚举实现不返回最小化窗口（实测 `CreateForWindow failed`，`Source is not capturable`），因此另调用既有原生模块的 `enumerateMinimizedWindows()` 补全：`EnumWindows` 只取 `IsIconic(hwnd) == true`、`IsWindowVisible`、有标题、非工具窗口、非 owner、非 DWM cloaked 且不属于本进程的顶层窗口，标题用 `SendMessageTimeoutW` 读取，HWND 以十进制字符串返回；同时返回版本资源中的应用名（`FileDescription`，回退 `ProductName`/文件名）和可执行文件路径，供选择器显示应用名并取应用图标。可见窗口仍只由 `desktopCapturer` 提供应用图标。
 
 Windows 上 source ID 格式为：
 
@@ -210,30 +210,29 @@ Main 使用严格解析器取得 HWND。解析结果必须是正整数的十进�
 
 不根据窗口标题字符串过滤自身窗口，避免同名窗口绕过。
 
-**窗口标题与缩略图不参与准入判定。** 候选判据只有两条结构性事实：source ID 能严格解析出 HWND，且不属于本应用自身的窗口。
+**窗口标题不参与准入判定。** 候选判据只有两条结构性事实：source ID 能严格解析出 HWND，且不属于本应用自身的窗口。
 
-理由：最小化窗口在 Chromium 下拿不到缩略图，窗口标题也可能为空。把二者中任意一个当作准入信号，都会静默丢弃仍然有效、仍可采集的窗口——最小化场景正是这样失效的。
+理由：最小化窗口在 Chromium 下可能没有窗口标题。把标题当作准入信号，会静默丢弃仍然有效、仍可采集的窗口——最小化场景正是这样失效的。
 
 代价：结构性判据会放进部分实际不可采集的窗口。选择之后 worker 用同一 HWND 重新解析 PID 并启动采集，失效时以稳定错误码 `source_unavailable` 失败。让用户看到一个明确错误，好过窗口凭空消失。
 
 自身窗口排除只依赖 media source ID。不要改用 `WebContents.getMediaSourceId(dest)`：那是形如 `4cVtzSvibBBO+6vMAzpwAQ==` 的 tab 捕获令牌、仅 10 秒有效，与 `window:` 格式不同源，混入会污染排除集合。`BrowserWindow.getAllWindows()` 已覆盖含 `WebContentsView` 的宿主窗口，因为 view 不是独立的 `BrowserWindow`。
 
-来源枚举有两条路径：Electron `desktopCapturer.getSources` 负责可见窗口；原生 `EnumWindows` 只补全最小化窗口，不替换主路径。两者按解析出的 HWND 去重，原生来源合成 `window:<HWND>:<title>` source ID 并以空缩略图进入候选。不要改用 Chrome DevTools Protocol：`Target.getTargets` 枚举的是渲染目标而非操作系统窗口（实测最小化、隐藏、最大化与聚焦后返回列表逐字节相同），`Target.targetId` 与 `WebContents.id` 无关，其 title 是 DOM 的 `document.title` 而非操作系统窗口标题，因此既不能作为枚举来源，也不能用于排除自身窗口。
+来源枚举有两条路径：Electron `desktopCapturer.getSources` 负责可见窗口；原生 `EnumWindows` 只补全最小化窗口，不替换主路径。两者按解析出的 HWND 去重，原生来源合成 `window:<HWND>:<title>` source ID 进入候选。不要改用 Chrome DevTools Protocol：`Target.getTargets` 枚举的是渲染目标而非操作系统窗口（实测最小化、隐藏、最大化与聚焦后返回列表逐字节相同），`Target.targetId` 与 `WebContents.id` 无关，其 title 是 DOM 的 `document.title` 而非操作系统窗口标题，因此既不能作为枚举来源，也不能用于排除自身窗口。
 
 ### 界面
 
 选择器是主窗口的本地模态 `BrowserWindow`：
 
 - 使用打包的本地 HTML、CSS 和 preload。
-- 以网格展示窗口缩略图、应用图标和窗口标题；原生补全的最小化窗口额外显示应用名称。应用名称取进程可执行文件的版本资源（`FileDescription`，回退 `ProductName` 或文件名），用于窗口标题不含应用名时（例如音乐播放器的标题随歌曲变化）辅助辨识；与窗口标题相同则不重复显示。
-- 标题过长时省略，不改变固定缩略图尺寸。
+- 以网格展示应用图标和窗口标题；原生补全的最小化窗口额外显示应用名称。应用名称取进程可执行文件的版本资源（`FileDescription`，回退 `ProductName` 或文件名），用于窗口标题不含应用名时（例如音乐播放器的标题随歌曲变化）辅助辨识；与窗口标题相同则不重复显示。
+- 标题过长时省略。
 - 提供取消与“共享音频”操作。
 - 双击来源等价于选中后确认。
 - 来源列表为空时显示本地错误状态与刷新操作。空态文案区分“枚举结果为空”与“枚举到了但全部被排除”，前者提示刷新或检查原生枚举是否可用。
-- 缺少缩略图的来源显示占位提示，不隐藏或禁用该项。
 - 选择器关闭等价于取消，不报告错误通知。
 
-候选列表只进入本地选择器 renderer。选择完成后 Main 只向远程页面返回通用状态，不返回 title、name、thumbnail、appIcon、HWND、PID 或 executable path。
+候选列表只进入本地选择器 renderer。选择完成后 Main 只向远程页面返回通用状态，不返回 title、name、appIcon、HWND、PID 或 executable path。
 
 ## Bridge 与 IPC
 
@@ -485,7 +484,7 @@ Main 把原生 HRESULT 和异常映射为主设计定义的稳定错误码。日
 - utilityProcess 能力探测失败时记录启动阶段、退出码或超时类别；不得记录子进程环境变量值。
 - PCM block、欠载、过载和丢帧计数。
 - 清理是否完成。
-- 来源枚举的聚合计数（`application_audio_picker_sources`）：枚举总数、可选总数、按原因分类的丢弃数，以及无缩略图和无标题的条目数。这些计数用于区分“Chromium 未枚举出窗口”与“枚举到了但被过滤”，是判定最小化枚举缺陷归属的依据。
+- 来源枚举的聚合计数（`application_audio_picker_sources`）：枚举总数、可选总数、按原因分类的丢弃数，以及无标题的条目数。这些计数用于区分“Chromium 未枚举出窗口”与“枚举到了但被过滤”，是判定最小化枚举缺陷归属的依据。
 - 选择器打开时宿主窗口的可见性分类（`application_audio_picker_opened`）。
 
 日志禁止记录：
@@ -526,7 +525,7 @@ Main 把原生 HRESULT 和异常映射为主设计定义的稳定错误码。日
 
 - source ID 严格解析与非法输入拒绝。
 - 自身窗口过滤不依赖标题。
-- 候选准入不依赖窗口标题或缩略图：标题为空、缩略图为空、二者皆空但 source ID 合法的候选仍可选。这是最小化窗口能够出现在列表里的前提。
+- 候选准入不依赖窗口标题：标题为空但 source ID 合法的候选仍可选；选择器不请求缩略图。这是最小化窗口能够出现在列表里的前提。
 - 窗口可见性分类对 normal/minimized/hidden/unknown 的判定，以及窗口已销毁时不抛错。
 - sender、top frame、Origin 和 remote mode 校验。
 - sessionId/revision 旧消息丢弃。
