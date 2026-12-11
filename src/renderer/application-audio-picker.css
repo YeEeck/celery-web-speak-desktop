@@ -108,8 +108,8 @@ h1 {
 }
 
 .source {
-  display: grid;
-  grid-template-rows: 50px;
+  display: block;
+  height: 56px;
   min-width: 0;
   padding: 0;
   overflow: hidden;
@@ -134,7 +134,8 @@ h1 {
   grid-template-columns: 24px minmax(0, 1fr);
   gap: 9px;
   align-items: center;
-  padding: 8px 10px;
+  height: 100%;
+  padding: 0 10px;
 }
 
 .app-icon {
