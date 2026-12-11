@@ -83,6 +83,13 @@ export interface ApplicationAudioPickerSource {
   appIconDataUrl: string | null
 }
 
+// 计数只服务本地选择器的空态文案：区分「Chromium 没枚举出窗口」与「枚举到了但全被排除」。
+// 不含任何目标身份字段。
+export interface ApplicationAudioPickerResult {
+  sources: ApplicationAudioPickerSource[]
+  enumerated: number
+}
+
 export interface DesktopApplicationAudio {
   hello(input: ProtocolRange): Promise<ProtocolHello>
   getSnapshot(): Promise<ApplicationAudioSnapshot>

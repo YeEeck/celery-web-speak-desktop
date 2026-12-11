@@ -32,6 +32,9 @@ jobs:
         run: |
           $env:CWS_PACKAGED_RESOURCES = "$pwd\release\win-unpacked\resources"
           npx electron scripts/verify-application-audio-worker.mjs
+      - name: 验证最小化窗口仍可枚举为来源
+        shell: pwsh
+        run: npx electron scripts/verify-minimized-source-enumeration.mjs
       - run: npm run package:win-zip
       - name: 验证应用音频原生模块
         shell: pwsh

@@ -4,9 +4,12 @@ import { fileURLToPath } from 'node:url'
 import { BrowserWindow, desktopCapturer, ipcMain, type WebContents } from 'electron'
 import {
   APPLICATION_AUDIO_PICKER_CHANNELS,
+  type ApplicationAudioPickerResult,
   type ApplicationAudioPickerSource,
 } from '../shared/application-audio-api.js'
 import { isSelectableWindowSource, parseWindowSourceId } from './application-audio-source.js'
+import { classifyVisibility } from './window-visibility.js'
+import type { Logger } from './logger.js'
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
 
@@ -24,7 +27,7 @@ interface ActivePicker {
 export class ApplicationAudioPicker {
   private active: ActivePicker | null = null
 
-  constructor() {
+  constructor(private readonly logger: Logger) {
     ipcMain.handle(APPLICATION_AUDIO_PICKER_CHANNELS.getSources, (event) => this.getSources(event.sender))
     ipcMain.handle(APPLICATION_AUDIO_PICKER_CHANNELS.choose, (event, token: unknown) => (
       this.choose(event.sender, token)
@@ -62,6 +65,12 @@ export class ApplicationAudioPicker {
       },
     })
 
+    // 记录宿主窗口可见性，用于解释「选择器打开时看不到目标窗口」的成因。
+    // 这只是一个诊断事实，不参与任何准入或停止判定。
+    this.logger.info('application_audio_picker_opened', {
+      hostVisibility: classifyVisibility(parent),
+    })
+
     const result = new Promise<ApplicationAudioSelection | null>((resolve) => {
       this.active = { window, sourceIds: new Map(), refreshGeneration: 0, resolve }
     })
@@ -75,7 +84,7 @@ export class ApplicationAudioPicker {
     this.complete(null)
   }
 
-  private async getSources(sender: WebContents): Promise<ApplicationAudioPickerSource[]> {
+  private async getSources(sender: WebContents): Promise<ApplicationAudioPickerResult> {
     const active = this.assertSender(sender)
     const generation = ++active.refreshGeneration
     const sources = await desktopCapturer.getSources({
@@ -83,38 +92,56 @@ export class ApplicationAudioPicker {
       fetchWindowIcons: true,
       thumbnailSize: { width: 320, height: 180 },
     })
-    if (this.active !== active || generation !== active.refreshGeneration) return []
-
-    const localWindowSourceIds = new Set<string>()
-    for (const localWindow of BrowserWindow.getAllWindows()) {
-      if (localWindow.isDestroyed()) continue
-      try {
-        localWindowSourceIds.add(localWindow.getMediaSourceId())
-      } catch {
-        // A window can disappear between enumeration and source ID lookup.
-      }
+    if (this.active !== active || generation !== active.refreshGeneration) {
+      return { sources: [], enumerated: 0 }
     }
+
+    const localWindowSourceIds = localMediaSourceIds()
 
     const sourceIds = new Map<string, string>()
     const candidates: ApplicationAudioPickerSource[] = []
+    let droppedUnparsableId = 0
+    let droppedLocalWindow = 0
+    let thumbnailEmpty = 0
+    let titleEmpty = 0
     for (const source of sources) {
+      const thumbnailIsEmpty = source.thumbnail.isEmpty()
+      if (thumbnailIsEmpty) ++thumbnailEmpty
+      if (source.name.trim().length === 0) ++titleEmpty
+
       if (!isSelectableWindowSource({
         id: source.id,
         title: source.name,
-        thumbnailEmpty: source.thumbnail.isEmpty(),
-      }, localWindowSourceIds)) continue
+        thumbnailEmpty: thumbnailIsEmpty,
+      }, localWindowSourceIds)) {
+        if (localWindowSourceIds.has(source.id)) ++droppedLocalWindow
+        else ++droppedUnparsableId
+        continue
+      }
 
       const token = randomUUID()
       sourceIds.set(token, source.id)
       candidates.push({
         token,
         title: source.name.trim() || '未命名窗口',
-        thumbnailDataUrl: source.thumbnail.isEmpty() ? '' : source.thumbnail.toDataURL(),
+        thumbnailDataUrl: thumbnailIsEmpty ? '' : source.thumbnail.toDataURL(),
         appIconDataUrl: source.appIcon && !source.appIcon.isEmpty() ? source.appIcon.toDataURL() : null,
       })
     }
     active.sourceIds = sourceIds
-    return candidates
+
+    // 聚合计数，不含窗口标题、HWND、PID 或可执行文件路径。enumerated 与 selectable 的
+    // 差值决定后续修复方向：若 enumerated 本身就偏小，说明成因在 Chromium 枚举层而非过滤层。
+    this.logger.info('application_audio_picker_sources', {
+      enumerated: sources.length,
+      selectable: candidates.length,
+      droppedUnparsableId,
+      droppedLocalWindow,
+      thumbnailEmpty,
+      titleEmpty,
+      localWindows: localWindowSourceIds.size,
+    })
+    return { sources: candidates, enumerated: sources.length }
   }
 
   private choose(sender: WebContents, token: unknown): void {
@@ -141,5 +168,25 @@ export class ApplicationAudioPicker {
     active.resolve(selection)
     if (destroy && !active.window.isDestroyed()) active.window.destroy()
   }
+}
+
+// 自身窗口排除的唯一依据是 media source ID，绝不比较窗口标题：同名窗口会让标题判据
+// 误放本应用窗口，或误杀第三方窗口。
+//
+// BrowserWindow.getAllWindows() 已覆盖含 WebContentsView 的窗口——view 不是独立的
+// BrowserWindow，同属宿主窗口，实测宿主 getMediaSourceId() 返回唯一 window: 条目。
+// 不要改用 WebContents.getMediaSourceId(dest)：那是 tab 捕获令牌（形如
+// "4cVtzSvibBBO+6vMAzpwAQ=="，仅 10 秒有效），与 window: 格式不同源，加进来只会污染集合。
+function localMediaSourceIds(): Set<string> {
+  const ids = new Set<string>()
+  for (const localWindow of BrowserWindow.getAllWindows()) {
+    if (localWindow.isDestroyed()) continue
+    try {
+      ids.add(localWindow.getMediaSourceId())
+    } catch {
+      // A window can disappear between enumeration and source ID lookup.
+    }
+  }
+  return ids
 }
 

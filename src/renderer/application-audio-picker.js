@@ -22,13 +22,17 @@ async function loadSources() {
   sourcesElement.replaceChildren()
   statusElement.textContent = '正在查找窗口...'
   try {
-    const sources = await picker.getSources()
-    if (sources.length === 0) {
-      statusElement.textContent = '没有可共享的应用窗口'
+    const result = await picker.getSources()
+    if (result.sources.length === 0) {
+      // 区分两种空态：枚举为空说明 Chromium 没列出窗口；枚举到了却为空说明候选被排除。
+      // 两者成因不同，文案不应混为一谈。
+      statusElement.textContent = result.enumerated === 0
+        ? '没有找到可共享的窗口。若目标窗口已最小化，请先还原后重试。'
+        : '找到的窗口都不可共享，请刷新后重试。'
       return
     }
     statusElement.textContent = ''
-    sourcesElement.replaceChildren(...sources.map(createSourceButton))
+    sourcesElement.replaceChildren(...result.sources.map(createSourceButton))
   } catch {
     statusElement.textContent = '无法获取应用窗口'
   } finally {
@@ -53,6 +57,12 @@ function createSourceButton(source) {
     image.src = source.thumbnailDataUrl
     image.alt = ''
     thumbnail.append(image)
+  } else {
+    // 最小化窗口常常没有缩略图，但仍然是可采集的有效来源，不能因此隐藏或禁用。
+    const placeholder = document.createElement('span')
+    placeholder.className = 'thumbnail-placeholder'
+    placeholder.textContent = '无预览'
+    thumbnail.append(placeholder)
   }
 
   const label = document.createElement('span')

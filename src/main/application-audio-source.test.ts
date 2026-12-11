@@ -35,12 +35,48 @@ describe('application audio window sources', () => {
     }, localIds)).toBe(true)
   })
 
-  it('rejects candidates that cannot be identified', () => {
+  // 最小化窗口在 Chromium 下拿不到缩略图。标题与缩略图都是展示字段，不能参与准入，
+  // 否则最小化窗口会被静默丢弃——这正是本票据要修复的缺陷。
+  it('keeps candidates whose title and thumbnail are both empty', () => {
     expect(isSelectableWindowSource({
       id: 'window:11:0',
       title: '   ',
       thumbnailEmpty: true,
-    }, new Set())).toBe(false)
+    }, new Set())).toBe(true)
+  })
+
+  it('keeps a minimized window that has no thumbnail but a title', () => {
+    expect(isSelectableWindowSource({
+      id: 'window:12:0',
+      title: 'Media Player',
+      thumbnailEmpty: true,
+    }, new Set())).toBe(true)
+  })
+
+  it('keeps a minimized window that has no title but a thumbnail', () => {
+    expect(isSelectableWindowSource({
+      id: 'window:13:0',
+      title: '',
+      thumbnailEmpty: false,
+    }, new Set())).toBe(true)
+  })
+
+  it('still rejects local windows regardless of title and thumbnail', () => {
+    expect(isSelectableWindowSource({
+      id: 'window:11:0',
+      title: '',
+      thumbnailEmpty: true,
+    }, new Set(['window:11:0']))).toBe(false)
+  })
+
+  it('still rejects sources whose ID cannot be parsed', () => {
+    for (const id of ['screen:11:0', 'window:0:0', 'window:01:0', 'window:11:']) {
+      expect(isSelectableWindowSource({
+        id,
+        title: 'Looks Selectable',
+        thumbnailEmpty: false,
+      }, new Set())).toBe(false)
+    }
   })
 })
 
