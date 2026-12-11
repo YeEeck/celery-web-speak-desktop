@@ -30,4 +30,9 @@
 
 ## 验证记录
 
-（实现后补记）
+- 源文件 SHA-256 为 `92abbd3ec47573a97a190de9323f8aa737306af7b3de81a5b3efe34def3df275`，与 `git -C ../celery-web-speak show v0.5.6:web/public/favicon.svg` 完全一致；`assets/icon-source.svg` 与 `src/renderer/icon.svg` 均使用该文件。
+- `npm run icons` 通过：重新生成 16、32、48、64、128、256、512、1024 全部 PNG，宽度/高度与文件名一致；`icon.png` 与 `512x512.png` 同哈希；`icon.ico` 目录含 16、32、48、64、128、256 六层图层。
+- `npm run build` 通过；`dist/renderer/icon.svg` 与 `src/renderer/icon.svg` 同哈希，标题栏与设置页构建产物已更新。
+- 视觉检查：合成 16–1024 多尺寸对照页及 16/32/48/64 最近邻放大图，品牌绿底、黑色气泡、白色 `c.` 与深绿厚尾阴影均成立；16px 下气泡轮廓、`c.` 与绿色句点仍可辨，无裁切、发灰或错位。按标题栏 18×18 与设置页 brand mark 40×40 实际尺寸合成 mock 检查，均清晰。
+- `npm run typecheck` 通过；`npm test` 17 个测试文件全部通过，193 passed + 2 skipped（与改动前一致）。
+- 工作区仅包含预期变更：两份 SVG 源、`build/icons` 生成产物与文档。
