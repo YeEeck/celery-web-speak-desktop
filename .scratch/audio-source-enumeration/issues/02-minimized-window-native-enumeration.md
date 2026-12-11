@@ -76,3 +76,9 @@ Chromium 的 WGC 枚举实现明确只枚举「可捕获」窗口，最小化窗
 | 目标线程无响应导致枚举卡顿 | 主进程卡死 | SendMessageTimeout 50ms |
 | 原生模块在主进程加载失败 | 最小化窗口仍不可见 | 降级为仅 `desktopCapturer`，记录一次告警 |
 | 用户选择不可采集窗口 | 启动采集失败 | 沿用 `source_unavailable` 稳定错误码 |
+## Comments
+
+- 2026-12-11 实现与 Windows 实机验证完成。
+  - `npx electron scripts/verify-minimized-source-enumeration.mjs` 退出码 0：`{"chromiumEnumerated":10,"chromiumMinimizedEnumerated":false,"nativeSupported":true,"nativeEnumerated":13,"externalMinimizedEnumerated":true,"mergedCandidateEnumerated":true,"ownWindowExcluded":true}`。
+  - 通过远程 bridge 打开真实选择器：Chromium 枚举 9 个来源，原生补全 12 个最小化窗口，候选共 19 个；补全项显示「无预览」占位。
+  - 应用自身的最小化窗口由原生层按当前进程过滤，未进入候选。
