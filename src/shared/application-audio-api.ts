@@ -80,7 +80,6 @@ export interface ApplicationAudioPickerSource {
   token: string
   title: string
   appName: string | null
-  thumbnailDataUrl: string
   appIconDataUrl: string | null
 }
 

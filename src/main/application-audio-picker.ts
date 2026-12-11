@@ -111,7 +111,7 @@ export class ApplicationAudioPicker {
       desktopCapturer.getSources({
         types: ['window'],
         fetchWindowIcons: true,
-        thumbnailSize: { width: 320, height: 180 },
+        thumbnailSize: { width: 0, height: 0 },
       }),
       Promise.resolve(enumerateMinimizedWindows()),
     ])
@@ -125,17 +125,13 @@ export class ApplicationAudioPicker {
     const candidates: ApplicationAudioPickerSource[] = []
     let droppedUnparsableId = 0
     let droppedLocalWindow = 0
-    let thumbnailEmpty = 0
     let titleEmpty = 0
     for (const source of sources) {
-      const thumbnailIsEmpty = source.thumbnail.isEmpty()
-      if (thumbnailIsEmpty) ++thumbnailEmpty
       if (source.name.trim().length === 0) ++titleEmpty
 
       if (!isSelectableWindowSource({
         id: source.id,
         title: source.name,
-        thumbnailEmpty: thumbnailIsEmpty,
       }, localWindowSourceIds)) {
         if (localWindowSourceIds.has(source.id)) ++droppedLocalWindow
         else ++droppedUnparsableId
@@ -148,18 +144,16 @@ export class ApplicationAudioPicker {
         token,
         title: source.name.trim() || '未命名窗口',
         appName: null,
-        thumbnailDataUrl: thumbnailIsEmpty ? '' : source.thumbnail.toDataURL(),
         appIconDataUrl: source.appIcon && !source.appIcon.isEmpty() ? source.appIcon.toDataURL() : null,
       })
     }
 
     // Chromium 的 WGC 枚举器不返回最小化窗口，原生 EnumWindows 只补这一部分。
-    // 合并按 HWND 去重，缩略图与图标保持为空，由选择器显示占位。
+    // 合并按 HWND 去重，图标由可执行文件路径单独获取。
     const nativeCandidates = mergeMinimizedWindowSources(
       sources.map((source) => ({
         id: source.id,
         title: source.name,
-        thumbnailEmpty: source.thumbnail.isEmpty(),
       })),
       native.windows,
     )
@@ -177,7 +171,6 @@ export class ApplicationAudioPicker {
         token,
         title: source.title,
         appName: source.appName?.trim() || null,
-        thumbnailDataUrl: '',
         appIconDataUrl: nativeIcons[index] ?? null,
       })
     }
@@ -193,7 +186,6 @@ export class ApplicationAudioPicker {
       selectable: candidates.length,
       droppedUnparsableId,
       droppedLocalWindow,
-      thumbnailEmpty,
       titleEmpty,
       localWindows: localWindowSourceIds.size,
     })

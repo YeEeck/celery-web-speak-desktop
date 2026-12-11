@@ -47,23 +47,8 @@ function createSourceButton(source) {
   button.type = 'button'
   button.role = 'option'
   button.ariaSelected = 'false'
-  button.title = source.title
+  button.title = source.appName ? `${source.title} — ${source.appName}` : source.title
   button.dataset.token = source.token
-
-  const thumbnail = document.createElement('span')
-  thumbnail.className = 'thumbnail'
-  if (source.thumbnailDataUrl) {
-    const image = document.createElement('img')
-    image.src = source.thumbnailDataUrl
-    image.alt = ''
-    thumbnail.append(image)
-  } else {
-    // 最小化窗口常常没有缩略图，但仍然是可采集的有效来源，不能因此隐藏或禁用。
-    const placeholder = document.createElement('span')
-    placeholder.className = 'thumbnail-placeholder'
-    placeholder.textContent = '无预览'
-    thumbnail.append(placeholder)
-  }
 
   const label = document.createElement('span')
   label.className = 'source-label'
@@ -92,7 +77,7 @@ function createSourceButton(source) {
     text.append(appName)
   }
   label.append(text)
-  button.append(thumbnail, label)
+  button.append(label)
   button.addEventListener('click', () => select(button, source.token))
   button.addEventListener('dblclick', () => {
     select(button, source.token)
