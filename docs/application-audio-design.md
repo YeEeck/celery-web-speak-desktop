@@ -47,7 +47,7 @@ Chromium 不能可靠地只捕获选定 Windows 应用窗口的音频。Electron
 | --- | --- |
 | 平台 | Windows x64 |
 | 最低版本 | Windows 10 2004 Build 19041，运行时探测最终决定能力 |
-| 窗口枚举 | Electron `desktopCapturer.getSources({ types: ['window'] })` |
+| 窗口枚举 | Electron `desktopCapturer.getSources`（可见窗口）+ 原生 `EnumWindows`（补全最小化窗口） |
 | 音频边界 | 所选 HWND 对应 PID 及其子进程 |
 | 原生接口 | WASAPI Process Loopback |
 | 原生封装 | Node-API/N-API Windows x64 `.node` 模块 |
@@ -190,6 +190,8 @@ desktopCapturer.getSources({
 
 只允许 `window:` source，不请求 `screen`。每次打开选择器重新获取快照，不持久化历史来源。
 
+Electron 43.1.1 的 WGC 枚举实现不返回最小化窗口（实测 `CreateForWindow failed`，`Source is not capturable`），因此另调用既有原生模块的 `enumerateMinimizedWindows()` 补全：`EnumWindows` 只取 `IsIconic(hwnd) == true`、`IsWindowVisible`、有标题、非工具窗口、非 owner、非 DWM cloaked 且不属于本进程的顶层窗口，标题用 `SendMessageTimeoutW` 读取，HWND 以十进制字符串返回。可见窗口仍只由 `desktopCapturer` 提供缩略图与应用图标。
+
 Windows 上 source ID 格式为：
 
 ```text
@@ -216,7 +218,7 @@ Main 使用严格解析器取得 HWND。解析结果必须是正整数的十进�
 
 自身窗口排除只依赖 media source ID。不要改用 `WebContents.getMediaSourceId(dest)`：那是形如 `4cVtzSvibBBO+6vMAzpwAQ==` 的 tab 捕获令牌、仅 10 秒有效，与 `window:` 格式不同源，混入会污染排除集合。`BrowserWindow.getAllWindows()` 已覆盖含 `WebContentsView` 的宿主窗口，因为 view 不是独立的 `BrowserWindow`。
 
-来源枚举只有一条路径：Electron `desktopCapturer.getSources`。不要改用 Chrome DevTools Protocol：`Target.getTargets` 枚举的是渲染目标而非操作系统窗口（实测最小化、隐藏、最大化与聚焦后返回列表逐字节相同），`Target.targetId` 与 `WebContents.id` 无关，其 title 是 DOM 的 `document.title` 而非操作系统窗口标题，因此既不能作为枚举来源，也不能用于排除自身窗口。
+来源枚举有两条路径：Electron `desktopCapturer.getSources` 负责可见窗口；原生 `EnumWindows` 只补全最小化窗口，不替换主路径。两者按解析出的 HWND 去重，原生来源合成 `window:<HWND>:<title>` source ID 并以空缩略图进入候选。不要改用 Chrome DevTools Protocol：`Target.getTargets` 枚举的是渲染目标而非操作系统窗口（实测最小化、隐藏、最大化与聚焦后返回列表逐字节相同），`Target.targetId` 与 `WebContents.id` 无关，其 title 是 DOM 的 `document.title` 而非操作系统窗口标题，因此既不能作为枚举来源，也不能用于排除自身窗口。
 
 ### 界面
 
@@ -227,7 +229,7 @@ Main 使用严格解析器取得 HWND。解析结果必须是正整数的十进�
 - 标题过长时省略，不改变固定缩略图尺寸。
 - 提供取消与“共享音频”操作。
 - 双击来源等价于选中后确认。
-- 来源列表为空时显示本地错误状态与刷新操作。空态文案区分“Chromium 未枚举出窗口”与“枚举到了但全部被排除”，前者提示最小化窗口需先还原。
+- 来源列表为空时显示本地错误状态与刷新操作。空态文案区分“枚举结果为空”与“枚举到了但全部被排除”，前者提示刷新或检查原生枚举是否可用。
 - 缺少缩略图的来源显示占位提示，不隐藏或禁用该项。
 - 选择器关闭等价于取消，不报告错误通知。
 
