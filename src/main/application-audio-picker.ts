@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BrowserWindow, desktopCapturer, ipcMain, type WebContents } from 'electron'
+import { app, BrowserWindow, desktopCapturer, ipcMain, type WebContents } from 'electron'
 import {
   APPLICATION_AUDIO_PICKER_CHANNELS,
   type ApplicationAudioPickerResult,
@@ -17,6 +17,21 @@ import { enumerateMinimizedWindows } from './window-enumerator.js'
 import type { Logger } from './logger.js'
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
+
+// 同一可执行文件的图标只需取一次；Promise 缓存同时合并并发请求。
+const fileIconCache = new Map<string, Promise<string | null>>()
+
+function fileIconDataUrl(executablePath: string | undefined): Promise<string | null> {
+  const path = executablePath?.trim()
+  if (!path) return Promise.resolve(null)
+  const cached = fileIconCache.get(path)
+  if (cached) return cached
+  const loading = app.getFileIcon(path, { size: 'normal' })
+    .then((icon) => (icon.isEmpty() ? null : icon.toDataURL()))
+    .catch(() => null)
+  fileIconCache.set(path, loading)
+  return loading
+}
 
 export interface ApplicationAudioSelection {
   hwndDecimal: string
@@ -132,6 +147,7 @@ export class ApplicationAudioPicker {
       candidates.push({
         token,
         title: source.name.trim() || '未命名窗口',
+        appName: null,
         thumbnailDataUrl: thumbnailIsEmpty ? '' : source.thumbnail.toDataURL(),
         appIconDataUrl: source.appIcon && !source.appIcon.isEmpty() ? source.appIcon.toDataURL() : null,
       })
@@ -147,7 +163,10 @@ export class ApplicationAudioPicker {
       })),
       native.windows,
     )
-    for (const source of nativeCandidates) {
+    const nativeIcons = await Promise.all(
+      nativeCandidates.map((source) => fileIconDataUrl(source.executablePath)),
+    )
+    for (const [index, source] of nativeCandidates.entries()) {
       if (!isSelectableWindowSource(source, localWindowSourceIds)) {
         ++droppedUnparsableId
         continue
@@ -157,8 +176,9 @@ export class ApplicationAudioPicker {
       candidates.push({
         token,
         title: source.title,
+        appName: source.appName?.trim() || null,
         thumbnailDataUrl: '',
-        appIconDataUrl: null,
+        appIconDataUrl: nativeIcons[index] ?? null,
       })
     }
     active.sourceIds = sourceIds

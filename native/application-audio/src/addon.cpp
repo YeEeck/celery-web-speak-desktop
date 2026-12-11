@@ -237,6 +237,8 @@ napi_value EnumerateMinimizedWindowsBinding(napi_env env, napi_callback_info) {
     napi_create_object(env, &entry);
     SetNamedString(env, entry, "hwndDecimal", windows[index].hwnd_decimal.c_str());
     SetNamedString(env, entry, "title", windows[index].title.c_str());
+    SetNamedString(env, entry, "appName", windows[index].app_name.c_str());
+    SetNamedString(env, entry, "executablePath", windows[index].executable_path.c_str());
     napi_set_element(env, array, static_cast<uint32_t>(index), entry);
   }
   return array;

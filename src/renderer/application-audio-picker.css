@@ -109,7 +109,7 @@ h1 {
 
 .source {
   display: grid;
-  grid-template-rows: auto 42px;
+  grid-template-rows: auto 50px;
   min-width: 0;
   padding: 0;
   overflow: hidden;
@@ -171,9 +171,24 @@ h1 {
   background: #3b3e46;
 }
 
+.source-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  align-content: center;
+}
+
 .source-title {
   overflow: hidden;
   font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-app-name {
+  overflow: hidden;
+  color: #969ba4;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

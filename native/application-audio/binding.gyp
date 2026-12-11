@@ -24,7 +24,8 @@
       "libraries": [
         "ole32.lib",
         "uuid.lib",
-        "dwmapi.lib"
+        "dwmapi.lib",
+        "version.lib"
       ]
     }
   ]

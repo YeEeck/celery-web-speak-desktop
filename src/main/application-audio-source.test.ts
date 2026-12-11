@@ -78,14 +78,21 @@ describe('application audio window sources', () => {
       [{ id: 'window:10:0', title: 'Visible', thumbnailEmpty: false }],
       [
         { hwndDecimal: '10', title: 'Visible but minimized' },
-        { hwndDecimal: '11', title: 'Minimized Player' },
+        {
+          hwndDecimal: '11',
+          title: 'Flower of Life - 発熱巫女~ず',
+          appName: 'NetEase Cloud Music',
+          executablePath: 'C:\\Program Files (x86)\\NetEase\\CloudMusic\\cloudmusic.exe',
+        },
       ],
     )
     expect(merged).toHaveLength(1)
     expect(merged[0]).toEqual({
-      id: 'window:11:Minimized Player',
-      title: 'Minimized Player',
+      id: 'window:11:Flower of Life - 発熱巫女~ず',
+      title: 'Flower of Life - 発熱巫女~ず',
       thumbnailEmpty: true,
+      appName: 'NetEase Cloud Music',
+      executablePath: 'C:\\Program Files (x86)\\NetEase\\CloudMusic\\cloudmusic.exe',
     })
     expect(parseWindowSourceId(merged[0]!.id)).toBe('11')
   })

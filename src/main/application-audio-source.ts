@@ -2,6 +2,8 @@ export interface SourceCandidate {
   id: string
   title: string
   thumbnailEmpty: boolean
+  appName?: string
+  executablePath?: string
 }
 
 export function parseWindowSourceId(sourceId: string): string | null {
@@ -27,6 +29,8 @@ export function isSelectableWindowSource(
 export interface NativeWindowCandidate {
   hwndDecimal: string
   title: string
+  appName?: string
+  executablePath?: string
 }
 
 // 原生 EnumWindows 只在 desktopCapturer 漏掉最小化窗口时补位。按解析出的 HWND
@@ -47,10 +51,14 @@ export function mergeMinimizedWindowSources(
     const title = window.title.trim()
     if (!/^[1-9][0-9]*$/.test(hwnd) || title.length === 0 || knownHwnds.has(hwnd)) continue
     knownHwnds.add(hwnd)
+    const appName = window.appName?.trim() ?? ''
+    const executablePath = window.executablePath?.trim() ?? ''
     merged.push({
       id: `window:${hwnd}:${title}`,
       title,
       thumbnailEmpty: true,
+      ...(appName ? { appName } : {}),
+      ...(executablePath ? { executablePath } : {}),
     })
   }
   return merged

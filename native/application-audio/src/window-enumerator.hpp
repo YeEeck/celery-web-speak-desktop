@@ -8,6 +8,8 @@ namespace application_audio {
 struct EnumeratedWindow {
   std::string hwnd_decimal;
   std::string title;
+  std::string app_name;
+  std::string executable_path;
 };
 
 // Enumerates minimized top-level windows. Chromium's WGC enumerator does not

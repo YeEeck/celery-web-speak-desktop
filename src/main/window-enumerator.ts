@@ -7,6 +7,8 @@ const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
 export interface NativeWindowSource {
   hwndDecimal: string
   title: string
+  appName: string
+  executablePath: string
 }
 
 export interface NativeWindowEnumeration {
@@ -63,7 +65,14 @@ function normalize(input: unknown): NativeWindowSource[] {
     const hwnd = (entry as { hwndDecimal?: unknown }).hwndDecimal
     const title = (entry as { title?: unknown }).title
     if (typeof hwnd === 'string' && typeof title === 'string') {
-      windows.push({ hwndDecimal: hwnd, title })
+      const appName = (entry as { appName?: unknown }).appName
+      const executablePath = (entry as { executablePath?: unknown }).executablePath
+      windows.push({
+        hwndDecimal: hwnd,
+        title,
+        appName: typeof appName === 'string' ? appName : '',
+        executablePath: typeof executablePath === 'string' ? executablePath : '',
+      })
     }
   }
   return windows

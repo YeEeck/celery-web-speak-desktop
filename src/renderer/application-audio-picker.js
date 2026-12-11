@@ -78,10 +78,20 @@ function createSourceButton(source) {
     placeholder.className = 'app-icon-placeholder'
     label.append(placeholder)
   }
+  const text = document.createElement('span')
+  text.className = 'source-text'
   const title = document.createElement('span')
   title.className = 'source-title'
   title.textContent = source.title
-  label.append(title)
+  text.append(title)
+  if (source.appName && source.appName !== source.title) {
+    // 播放器等窗口标题会随内容变化，应用名提供稳定身份。
+    const appName = document.createElement('span')
+    appName.className = 'source-app-name'
+    appName.textContent = source.appName
+    text.append(appName)
+  }
+  label.append(text)
   button.append(thumbnail, label)
   button.addEventListener('click', () => select(button, source.token))
   button.addEventListener('dblclick', () => {
