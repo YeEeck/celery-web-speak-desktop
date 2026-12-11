@@ -3,8 +3,10 @@
 #include <windows.h>
 #include <dwmapi.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -103,6 +105,19 @@ std::wstring ApplicationName(const std::wstring& executable_path) {
   return name;
 }
 
+bool ParseHwndDecimal(const std::string& value, HWND* hwnd) {
+  if (value.empty() || value.front() == '0') return false;
+  for (const char character : value) {
+    if (character < '0' || character > '9') return false;
+  }
+  errno = 0;
+  char* end = nullptr;
+  const unsigned long long parsed = std::strtoull(value.c_str(), &end, 10);
+  if (errno != 0 || end == value.c_str() || *end != '\0' || parsed == 0) return false;
+  *hwnd = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(parsed));
+  return true;
+}
+
 BOOL CALLBACK EnumMinimizedWindow(HWND hwnd, LPARAM parameter) {
   auto* windows = reinterpret_cast<std::vector<EnumeratedWindow>*>(parameter);
   // Minimized windows keep WS_VISIBLE, so IsIconic is the discriminator.
@@ -142,6 +157,25 @@ std::vector<EnumeratedWindow> EnumerateMinimizedWindows() {
   std::vector<EnumeratedWindow> windows;
   EnumWindows(EnumMinimizedWindow, reinterpret_cast<LPARAM>(&windows));
   return windows;
+}
+
+std::vector<WindowIdentity> DescribeWindows(const std::vector<std::string>& hwnd_decimals) {
+  std::vector<WindowIdentity> identities;
+  for (const std::string& hwnd_decimal : hwnd_decimals) {
+    HWND hwnd = nullptr;
+    if (!ParseHwndDecimal(hwnd_decimal, &hwnd) || !IsWindow(hwnd)) continue;
+    DWORD process_id = 0;
+    GetWindowThreadProcessId(hwnd, &process_id);
+    if (process_id == 0) continue;
+    const std::wstring executable_path = ProcessImagePath(process_id);
+    const std::wstring app_name = ApplicationName(executable_path);
+    identities.push_back({
+        hwnd_decimal,
+        ToUtf8(app_name),
+        ToUtf8(executable_path),
+    });
+  }
+  return identities;
 }
 
 }  // namespace application_audio

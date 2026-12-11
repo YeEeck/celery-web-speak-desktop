@@ -227,6 +227,48 @@ napi_value Probe(napi_env env, napi_callback_info) {
   return output;
 }
 
+napi_value DescribeWindowsBinding(napi_env env, napi_callback_info info) {
+  std::size_t argument_count = 1;
+  napi_value arguments[1];
+  if (napi_get_cb_info(env, info, &argument_count, arguments, nullptr, nullptr) != napi_ok ||
+      argument_count != 1) {
+    napi_throw_type_error(env, nullptr, "describeWindows requires an array of HWND strings");
+    return nullptr;
+  }
+  bool is_array = false;
+  if (napi_is_array(env, arguments[0], &is_array) != napi_ok || !is_array) {
+    napi_throw_type_error(env, nullptr, "describeWindows requires an array of HWND strings");
+    return nullptr;
+  }
+
+  uint32_t length = 0;
+  napi_get_array_length(env, arguments[0], &length);
+  std::vector<std::string> hwnds;
+  for (uint32_t index = 0; index < length; ++index) {
+    napi_value element;
+    if (napi_get_element(env, arguments[0], index, &element) != napi_ok) continue;
+    std::size_t size = 0;
+    if (napi_get_value_string_utf8(env, element, nullptr, 0, &size) != napi_ok) continue;
+    std::string value(size + 1, '\0');
+    napi_get_value_string_utf8(env, element, value.data(), value.size(), &size);
+    value.resize(size);
+    hwnds.push_back(std::move(value));
+  }
+
+  const std::vector<WindowIdentity> identities = DescribeWindows(hwnds);
+  napi_value array;
+  if (napi_create_array_with_length(env, identities.size(), &array) != napi_ok) return nullptr;
+  for (std::size_t index = 0; index < identities.size(); ++index) {
+    napi_value entry;
+    napi_create_object(env, &entry);
+    SetNamedString(env, entry, "hwndDecimal", identities[index].hwnd_decimal.c_str());
+    SetNamedString(env, entry, "appName", identities[index].app_name.c_str());
+    SetNamedString(env, entry, "executablePath", identities[index].executable_path.c_str());
+    napi_set_element(env, array, static_cast<uint32_t>(index), entry);
+  }
+  return array;
+}
+
 napi_value EnumerateMinimizedWindowsBinding(napi_env env, napi_callback_info) {
   const std::vector<application_audio::EnumeratedWindow> windows =
       application_audio::EnumerateMinimizedWindows();
@@ -265,6 +307,11 @@ napi_value Initialize(napi_env env, napi_value exports) {
   napi_create_function(env, "enumerateMinimizedWindows", NAPI_AUTO_LENGTH,
                        EnumerateMinimizedWindowsBinding, nullptr, &enumerate);
   napi_set_named_property(env, exports, "enumerateMinimizedWindows", enumerate);
+
+  napi_value describe;
+  napi_create_function(env, "describeWindows", NAPI_AUTO_LENGTH,
+                       DescribeWindowsBinding, nullptr, &describe);
+  napi_set_named_property(env, exports, "describeWindows", describe);
   return exports;
 }
 

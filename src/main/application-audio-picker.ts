@@ -13,7 +13,7 @@ import {
   parseWindowSourceId,
 } from './application-audio-source.js'
 import { classifyVisibility } from './window-visibility.js'
-import { enumerateMinimizedWindows } from './window-enumerator.js'
+import { describeWindows, enumerateMinimizedWindows } from './window-enumerator.js'
 import type { Logger } from './logger.js'
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
@@ -120,6 +120,14 @@ export class ApplicationAudioPicker {
     }
 
     const localWindowSourceIds = localMediaSourceIds()
+    const sourceHwnds: string[] = []
+    for (const source of sources) {
+      const hwnd = parseWindowSourceId(source.id)
+      if (hwnd) sourceHwnds.push(hwnd)
+    }
+    const identityByHwnd = new Map(
+      describeWindows(sourceHwnds).map((identity) => [identity.hwndDecimal, identity]),
+    )
 
     const sourceIds = new Map<string, string>()
     const candidates: ApplicationAudioPickerSource[] = []
@@ -140,10 +148,12 @@ export class ApplicationAudioPicker {
 
       const token = randomUUID()
       sourceIds.set(token, source.id)
+      const hwnd = parseWindowSourceId(source.id)
+      const identity = hwnd ? identityByHwnd.get(hwnd) : undefined
       candidates.push({
         token,
         title: source.name.trim() || '未命名窗口',
-        appName: null,
+        appName: identity?.appName.trim() || null,
         appIconDataUrl: source.appIcon && !source.appIcon.isEmpty() ? source.appIcon.toDataURL() : null,
       })
     }
