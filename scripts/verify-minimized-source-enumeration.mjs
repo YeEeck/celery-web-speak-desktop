@@ -78,7 +78,7 @@ void app.whenReady().then(async () => {
     const listSources = async () => desktopCapturer.getSources({
       types: ['window'],
       fetchWindowIcons: true,
-      thumbnailSize: { width: 320, height: 180 },
+      thumbnailSize: { width: 0, height: 0 },
     })
 
     const visible = await listSources()
@@ -117,7 +117,6 @@ void app.whenReady().then(async () => {
       chromiumMinimized.map((source) => ({
         id: source.id,
         title: source.name,
-        thumbnailEmpty: source.thumbnail.isEmpty(),
       })),
       native.windows,
     )
