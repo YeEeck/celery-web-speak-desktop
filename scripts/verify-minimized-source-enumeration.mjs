@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, desktopCapturer } from 'electron'
 import { mergeMinimizedWindowSources } from '../dist/main/application-audio-source.js'
-import { enumerateMinimizedWindows } from '../dist/main/window-enumerator.js'
+import { describeWindows, enumerateMinimizedWindows } from '../dist/main/window-enumerator.js'
 
 const ASSERTION_TIMEOUT_MS = 45_000
 const EXTERNAL_TITLE = 'CWS External Minimize Probe'
@@ -74,6 +74,7 @@ void app.whenReady().then(async () => {
       fail('目标窗口的 media source ID 无法解析出 HWND')
       return
     }
+    const targetIdentity = describeWindows([targetHwnd])[0]
 
     const listSources = async () => desktopCapturer.getSources({
       types: ['window'],
@@ -139,6 +140,7 @@ void app.whenReady().then(async () => {
       chromiumMinimizedEnumerated: chromiumMinimized.some((source) => hwndOf(source.id) === targetHwnd),
       nativeSupported: native.supported,
       nativeEnumerated: native.windows.length,
+      describedAppName: targetIdentity?.appName || null,
       externalMinimizedEnumerated: Boolean(externalNative),
       externalAppName: externalNative?.appName || null,
       externalIconAvailable,
@@ -148,6 +150,10 @@ void app.whenReady().then(async () => {
 
     if (!native.supported) {
       fail('原生窗口枚举模块不可用，选择器无法补全最小化窗口')
+      return
+    }
+    if (!targetIdentity?.appName) {
+      fail('describeWindows 未返回可见窗口的应用名称')
       return
     }
     if (!externalNative) {
