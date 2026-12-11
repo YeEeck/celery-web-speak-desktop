@@ -1,6 +1,7 @@
 #include <node_api.h>
 
 #include "process-loopback.hpp"
+#include "window-enumerator.hpp"
 
 #include <cstring>
 #include <iterator>
@@ -226,6 +227,21 @@ napi_value Probe(napi_env env, napi_callback_info) {
   return output;
 }
 
+napi_value EnumerateMinimizedWindowsBinding(napi_env env, napi_callback_info) {
+  const std::vector<application_audio::EnumeratedWindow> windows =
+      application_audio::EnumerateMinimizedWindows();
+  napi_value array;
+  if (napi_create_array_with_length(env, windows.size(), &array) != napi_ok) return nullptr;
+  for (std::size_t index = 0; index < windows.size(); ++index) {
+    napi_value entry;
+    napi_create_object(env, &entry);
+    SetNamedString(env, entry, "hwndDecimal", windows[index].hwnd_decimal.c_str());
+    SetNamedString(env, entry, "title", windows[index].title.c_str());
+    napi_set_element(env, array, static_cast<uint32_t>(index), entry);
+  }
+  return array;
+}
+
 napi_value Initialize(napi_env env, napi_value exports) {
   napi_property_descriptor methods[] = {
       {"start", nullptr, Start, nullptr, nullptr, nullptr, napi_default, nullptr},
@@ -242,6 +258,11 @@ napi_value Initialize(napi_env env, napi_value exports) {
   napi_value probe;
   napi_create_function(env, "probe", NAPI_AUTO_LENGTH, Probe, nullptr, &probe);
   napi_set_named_property(env, exports, "probe", probe);
+
+  napi_value enumerate;
+  napi_create_function(env, "enumerateMinimizedWindows", NAPI_AUTO_LENGTH,
+                       EnumerateMinimizedWindowsBinding, nullptr, &enumerate);
+  napi_set_named_property(env, exports, "enumerateMinimizedWindows", enumerate);
   return exports;
 }
 

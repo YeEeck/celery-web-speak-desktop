@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { isSelectableWindowSource, parseWindowSourceId } from './application-audio-source.js'
+import {
+  isSelectableWindowSource,
+  mergeMinimizedWindowSources,
+  parseWindowSourceId,
+} from './application-audio-source.js'
 
 describe('application audio window sources', () => {
   it.each([
@@ -67,6 +71,31 @@ describe('application audio window sources', () => {
       title: '',
       thumbnailEmpty: true,
     }, new Set(['window:11:0']))).toBe(false)
+  })
+
+  it('appends native minimized windows missing from desktopCapturer results', () => {
+    const merged = mergeMinimizedWindowSources(
+      [{ id: 'window:10:0', title: 'Visible', thumbnailEmpty: false }],
+      [
+        { hwndDecimal: '10', title: 'Visible but minimized' },
+        { hwndDecimal: '11', title: 'Minimized Player' },
+      ],
+    )
+    expect(merged).toHaveLength(1)
+    expect(merged[0]).toEqual({
+      id: 'window:11:Minimized Player',
+      title: 'Minimized Player',
+      thumbnailEmpty: true,
+    })
+    expect(parseWindowSourceId(merged[0]!.id)).toBe('11')
+  })
+
+  it('ignores native entries with an invalid HWND or blank title', () => {
+    expect(mergeMinimizedWindowSources([], [
+      { hwndDecimal: '0', title: 'Zero HWND' },
+      { hwndDecimal: '01', title: 'Leading zero' },
+      { hwndDecimal: '12', title: '   ' },
+    ])).toEqual([])
   })
 
   it('still rejects sources whose ID cannot be parsed', () => {

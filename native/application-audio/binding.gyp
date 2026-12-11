@@ -5,7 +5,8 @@
       "sources": [
         "src/addon.cpp",
         "src/process-loopback.cpp",
-        "src/session-monitor.cpp"
+        "src/session-monitor.cpp",
+        "src/window-enumerator.cpp"
       ],
       "defines": [
         "NAPI_VERSION=8",
@@ -22,7 +23,8 @@
       },
       "libraries": [
         "ole32.lib",
-        "uuid.lib"
+        "uuid.lib",
+        "dwmapi.lib"
       ]
     }
   ]

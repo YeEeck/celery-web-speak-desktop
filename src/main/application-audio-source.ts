@@ -24,3 +24,35 @@ export function isSelectableWindowSource(
   return parseWindowSourceId(source.id) !== null
 }
 
+export interface NativeWindowCandidate {
+  hwndDecimal: string
+  title: string
+}
+
+// 原生 EnumWindows 只在 desktopCapturer 漏掉最小化窗口时补位。按解析出的 HWND
+// 去重，绝不按标题比较：同名窗口合法存在，标题也可能相同。
+export function mergeMinimizedWindowSources(
+  electronSources: readonly SourceCandidate[],
+  nativeWindows: readonly NativeWindowCandidate[],
+): SourceCandidate[] {
+  const knownHwnds = new Set<string>()
+  for (const source of electronSources) {
+    const hwnd = parseWindowSourceId(source.id)
+    if (hwnd) knownHwnds.add(hwnd)
+  }
+
+  const merged: SourceCandidate[] = []
+  for (const window of nativeWindows) {
+    const hwnd = window.hwndDecimal
+    const title = window.title.trim()
+    if (!/^[1-9][0-9]*$/.test(hwnd) || title.length === 0 || knownHwnds.has(hwnd)) continue
+    knownHwnds.add(hwnd)
+    merged.push({
+      id: `window:${hwnd}:${title}`,
+      title,
+      thumbnailEmpty: true,
+    })
+  }
+  return merged
+}
+

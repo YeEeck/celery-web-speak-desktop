@@ -7,8 +7,13 @@ import {
   type ApplicationAudioPickerResult,
   type ApplicationAudioPickerSource,
 } from '../shared/application-audio-api.js'
-import { isSelectableWindowSource, parseWindowSourceId } from './application-audio-source.js'
+import {
+  isSelectableWindowSource,
+  mergeMinimizedWindowSources,
+  parseWindowSourceId,
+} from './application-audio-source.js'
 import { classifyVisibility } from './window-visibility.js'
+import { enumerateMinimizedWindows } from './window-enumerator.js'
 import type { Logger } from './logger.js'
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
@@ -87,11 +92,14 @@ export class ApplicationAudioPicker {
   private async getSources(sender: WebContents): Promise<ApplicationAudioPickerResult> {
     const active = this.assertSender(sender)
     const generation = ++active.refreshGeneration
-    const sources = await desktopCapturer.getSources({
-      types: ['window'],
-      fetchWindowIcons: true,
-      thumbnailSize: { width: 320, height: 180 },
-    })
+    const [sources, native] = await Promise.all([
+      desktopCapturer.getSources({
+        types: ['window'],
+        fetchWindowIcons: true,
+        thumbnailSize: { width: 320, height: 180 },
+      }),
+      Promise.resolve(enumerateMinimizedWindows()),
+    ])
     if (this.active !== active || generation !== active.refreshGeneration) {
       return { sources: [], enumerated: 0 }
     }
@@ -128,12 +136,40 @@ export class ApplicationAudioPicker {
         appIconDataUrl: source.appIcon && !source.appIcon.isEmpty() ? source.appIcon.toDataURL() : null,
       })
     }
+
+    // Chromium 的 WGC 枚举器不返回最小化窗口，原生 EnumWindows 只补这一部分。
+    // 合并按 HWND 去重，缩略图与图标保持为空，由选择器显示占位。
+    const nativeCandidates = mergeMinimizedWindowSources(
+      sources.map((source) => ({
+        id: source.id,
+        title: source.name,
+        thumbnailEmpty: source.thumbnail.isEmpty(),
+      })),
+      native.windows,
+    )
+    for (const source of nativeCandidates) {
+      if (!isSelectableWindowSource(source, localWindowSourceIds)) {
+        ++droppedUnparsableId
+        continue
+      }
+      const token = randomUUID()
+      sourceIds.set(token, source.id)
+      candidates.push({
+        token,
+        title: source.title,
+        thumbnailDataUrl: '',
+        appIconDataUrl: null,
+      })
+    }
     active.sourceIds = sourceIds
 
-    // 聚合计数，不含窗口标题、HWND、PID 或可执行文件路径。enumerated 与 selectable 的
-    // 差值决定后续修复方向：若 enumerated 本身就偏小，说明成因在 Chromium 枚举层而非过滤层。
+    // 聚合计数，不含窗口标题、HWND、PID 或可执行文件路径。enumerated 只统计
+    // Chromium 结果，nativeEnumerated/nativeAdded 说明原生补全的规模与可用性。
     this.logger.info('application_audio_picker_sources', {
       enumerated: sources.length,
+      nativeSupported: native.supported,
+      nativeEnumerated: native.windows.length,
+      nativeAdded: nativeCandidates.length,
       selectable: candidates.length,
       droppedUnparsableId,
       droppedLocalWindow,
