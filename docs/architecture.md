@@ -45,7 +45,7 @@
 | Linux | x64 AppImage |
 | 发布 | 独立 `v*` 标签与 GitHub Actions |
 | DevTools | 开发环境可用，正式包禁用入口和快捷键 |
-| 图标 | 首期使用字母 C 品牌图标 |
+| 图标 | 与 Web UI 共用 c. 气泡厚尾图标，真源同步自 Web 仓库 `web/public/favicon.svg` |
 | 窗口框架 | Windows 与 Linux 使用统一的深色自绘标题栏，不显示原生应用菜单栏 |
 | 关闭语义 | 关闭按钮立即退出应用并结束语音，不引入托盘驻留 |
 | 随系统启动 | 应用在运行时写入当前用户启动条目；操作系统状态是唯一真相；仅 Windows 正式包 |
@@ -300,6 +300,12 @@ Electron 未配置权限处理器时会自动批准权限请求。为避免跨 O
 - TypeScript 编译 Main 与 preload。
 - electron-builder 生成 unpacked 应用、Windows 便携 ZIP 和 Linux AppImage。
 - Inno Setup 从 Windows unpacked 应用生成安装器。
+
+### 应用图标
+
+- `assets/icon-source.svg` 与 `src/renderer/icon.svg` 保持同一份 c. 气泡厚尾图标，真源同步自 Web 仓库的 `web/public/favicon.svg`；图形规范见 Web 仓库 `docs/app-icon.md`。
+- `npm run icons` 从 `assets/icon-source.svg` 生成 `build/icons` 下的多尺寸 PNG、`icon.png` 与 `icon.ico`，这些生成产物随仓库提交；Linux 打包使用整个目录，Windows 使用 `icon.ico`。
+- 开发模式窗口图标使用 `build/icons/icon.png`；标题栏与设置页使用 `src/renderer/icon.svg`。
 
 ### Windows Inno Setup
 
