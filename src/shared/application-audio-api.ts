@@ -79,7 +79,7 @@ export interface ApplicationAudioPcmBlock {
 export interface ApplicationAudioPickerSource {
   token: string
   title: string
-  thumbnailDataUrl: string
+  appName: string | null
   appIconDataUrl: string | null
 }
 

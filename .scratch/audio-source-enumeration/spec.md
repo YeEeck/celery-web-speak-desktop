@@ -41,7 +41,7 @@ source.title.trim().length > 0 || !source.thumbnailEmpty
 
 ## 验收标准
 
-1. 一个已最小化、但 HWND 与 PID 仍然有效的窗口，只要 Chromium 把它枚举出来，就**必然**出现在候选列表里。
+1. 一个已最小化、但 HWND 与 PID 仍然有效的窗口，**必然**出现在候选列表里：Electron 43.1.1 的 `desktopCapturer` 不返回最小化窗口，由原生 `EnumWindows` 枚举补全。
 2. 缩略图渲染失败不再导致候选被丢弃。
 3. 应用自身的窗口仍被排除，且**不依赖窗口标题**。
 4. 最小化状态**不**触发任何停止或错误路径。
@@ -50,7 +50,7 @@ source.title.trim().length > 0 || !source.thumbnailEmpty
 ## 已确认决策摘要
 
 - 不使用 CDP 作为枚举来源（已实测证伪）。
-- 不引入原生窗口枚举 API；不改 WASAPI、`utilityProcess`、PCM 通路。
+- 原生窗口枚举只作为 `desktopCapturer` 的补充，用于补全其漏掉的最小化窗口；不替换主枚举路径。不改 WASAPI、`utilityProcess`、PCM 通路。
 - 候选准入改为纯结构性判据：source ID 可严格解析 + 不属于本应用。
 - 窗口标题**始终**不参与准入或排除判定。
 - 缩略图与标题退回为纯展示字段。
@@ -63,6 +63,24 @@ source.title.trim().length > 0 || !source.thumbnailEmpty
 
 **Windows 实测只能在 `.github/workflows/release.yml` 的 Windows runner 上完成。**
 
+## 增补（2026-12-11）：Chromium 枚举层缺陷与原生补全
+
+票 01 的过滤修复合并后，在 Windows 本机用 Electron 43.1.1 复跑验证脚本仍然失败：
+
+```text
+{"enumerated":10,"minimizedWindowEnumerated":false,"thumbnailEmpty":null,"title":null}
+wgc_capture_source.cc:156] CreateForWindow failed with hr: -2147024809
+wgc_capturer_win.cc:348] Source is not capturable.
+```
+
+这证明最小化窗口在 Chromium 的 WGC 枚举阶段就被排除，没有进入候选过滤层。原「不引入原生窗口枚举 API」的结论不再成立。
+
+补全方案见 [02-minimized-window-native-enumeration.md](issues/02-minimized-window-native-enumeration.md)：在既有原生模块中增加 `enumerateMinimizedWindows()`，主进程懒加载并按 HWND 与 `desktopCapturer` 结果去重后合并进选择器；缩略图沿用「无预览」占位。
+
 ## Tickets
 
 1. 01-minimized-window-enumeration.md — 收窄候选判据、最小化状态诊断与选择器反馈
+2. 02-minimized-window-native-enumeration.md — 原生枚举补全最小化窗口来源
+3. 03-source-app-identity.md — 选择器补充应用身份信息
+4. 04-picker-without-thumbnails.md — 来源选择器不再展示缩略图
+5. 05-uniform-app-name.md — 所有候选都显示应用名称

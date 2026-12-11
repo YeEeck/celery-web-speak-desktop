@@ -47,23 +47,8 @@ function createSourceButton(source) {
   button.type = 'button'
   button.role = 'option'
   button.ariaSelected = 'false'
-  button.title = source.title
+  button.title = source.appName ? `${source.title} — ${source.appName}` : source.title
   button.dataset.token = source.token
-
-  const thumbnail = document.createElement('span')
-  thumbnail.className = 'thumbnail'
-  if (source.thumbnailDataUrl) {
-    const image = document.createElement('img')
-    image.src = source.thumbnailDataUrl
-    image.alt = ''
-    thumbnail.append(image)
-  } else {
-    // 最小化窗口常常没有缩略图，但仍然是可采集的有效来源，不能因此隐藏或禁用。
-    const placeholder = document.createElement('span')
-    placeholder.className = 'thumbnail-placeholder'
-    placeholder.textContent = '无预览'
-    thumbnail.append(placeholder)
-  }
 
   const label = document.createElement('span')
   label.className = 'source-label'
@@ -78,11 +63,21 @@ function createSourceButton(source) {
     placeholder.className = 'app-icon-placeholder'
     label.append(placeholder)
   }
+  const text = document.createElement('span')
+  text.className = 'source-text'
   const title = document.createElement('span')
   title.className = 'source-title'
   title.textContent = source.title
-  label.append(title)
-  button.append(thumbnail, label)
+  text.append(title)
+  if (source.appName && source.appName !== source.title) {
+    // 播放器等窗口标题会随内容变化，应用名提供稳定身份。
+    const appName = document.createElement('span')
+    appName.className = 'source-app-name'
+    appName.textContent = source.appName
+    text.append(appName)
+  }
+  label.append(text)
+  button.append(label)
   button.addEventListener('click', () => select(button, source.token))
   button.addEventListener('dblclick', () => {
     select(button, source.token)

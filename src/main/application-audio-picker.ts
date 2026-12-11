@@ -1,17 +1,37 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BrowserWindow, desktopCapturer, ipcMain, type WebContents } from 'electron'
+import { app, BrowserWindow, desktopCapturer, ipcMain, type WebContents } from 'electron'
 import {
   APPLICATION_AUDIO_PICKER_CHANNELS,
   type ApplicationAudioPickerResult,
   type ApplicationAudioPickerSource,
 } from '../shared/application-audio-api.js'
-import { isSelectableWindowSource, parseWindowSourceId } from './application-audio-source.js'
+import {
+  isSelectableWindowSource,
+  mergeMinimizedWindowSources,
+  parseWindowSourceId,
+} from './application-audio-source.js'
 import { classifyVisibility } from './window-visibility.js'
+import { describeWindows, enumerateMinimizedWindows } from './window-enumerator.js'
 import type { Logger } from './logger.js'
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
+
+// 同一可执行文件的图标只需取一次；Promise 缓存同时合并并发请求。
+const fileIconCache = new Map<string, Promise<string | null>>()
+
+function fileIconDataUrl(executablePath: string | undefined): Promise<string | null> {
+  const path = executablePath?.trim()
+  if (!path) return Promise.resolve(null)
+  const cached = fileIconCache.get(path)
+  if (cached) return cached
+  const loading = app.getFileIcon(path, { size: 'normal' })
+    .then((icon) => (icon.isEmpty() ? null : icon.toDataURL()))
+    .catch(() => null)
+  fileIconCache.set(path, loading)
+  return loading
+}
 
 export interface ApplicationAudioSelection {
   hwndDecimal: string
@@ -87,32 +107,39 @@ export class ApplicationAudioPicker {
   private async getSources(sender: WebContents): Promise<ApplicationAudioPickerResult> {
     const active = this.assertSender(sender)
     const generation = ++active.refreshGeneration
-    const sources = await desktopCapturer.getSources({
-      types: ['window'],
-      fetchWindowIcons: true,
-      thumbnailSize: { width: 320, height: 180 },
-    })
+    const [sources, native] = await Promise.all([
+      desktopCapturer.getSources({
+        types: ['window'],
+        fetchWindowIcons: true,
+        thumbnailSize: { width: 0, height: 0 },
+      }),
+      Promise.resolve(enumerateMinimizedWindows()),
+    ])
     if (this.active !== active || generation !== active.refreshGeneration) {
       return { sources: [], enumerated: 0 }
     }
 
     const localWindowSourceIds = localMediaSourceIds()
+    const sourceHwnds: string[] = []
+    for (const source of sources) {
+      const hwnd = parseWindowSourceId(source.id)
+      if (hwnd) sourceHwnds.push(hwnd)
+    }
+    const identityByHwnd = new Map(
+      describeWindows(sourceHwnds).map((identity) => [identity.hwndDecimal, identity]),
+    )
 
     const sourceIds = new Map<string, string>()
     const candidates: ApplicationAudioPickerSource[] = []
     let droppedUnparsableId = 0
     let droppedLocalWindow = 0
-    let thumbnailEmpty = 0
     let titleEmpty = 0
     for (const source of sources) {
-      const thumbnailIsEmpty = source.thumbnail.isEmpty()
-      if (thumbnailIsEmpty) ++thumbnailEmpty
       if (source.name.trim().length === 0) ++titleEmpty
 
       if (!isSelectableWindowSource({
         id: source.id,
         title: source.name,
-        thumbnailEmpty: thumbnailIsEmpty,
       }, localWindowSourceIds)) {
         if (localWindowSourceIds.has(source.id)) ++droppedLocalWindow
         else ++droppedUnparsableId
@@ -121,23 +148,54 @@ export class ApplicationAudioPicker {
 
       const token = randomUUID()
       sourceIds.set(token, source.id)
+      const hwnd = parseWindowSourceId(source.id)
+      const identity = hwnd ? identityByHwnd.get(hwnd) : undefined
       candidates.push({
         token,
         title: source.name.trim() || '未命名窗口',
-        thumbnailDataUrl: thumbnailIsEmpty ? '' : source.thumbnail.toDataURL(),
+        appName: identity?.appName.trim() || null,
         appIconDataUrl: source.appIcon && !source.appIcon.isEmpty() ? source.appIcon.toDataURL() : null,
+      })
+    }
+
+    // Chromium 的 WGC 枚举器不返回最小化窗口，原生 EnumWindows 只补这一部分。
+    // 合并按 HWND 去重，图标由可执行文件路径单独获取。
+    const nativeCandidates = mergeMinimizedWindowSources(
+      sources.map((source) => ({
+        id: source.id,
+        title: source.name,
+      })),
+      native.windows,
+    )
+    const nativeIcons = await Promise.all(
+      nativeCandidates.map((source) => fileIconDataUrl(source.executablePath)),
+    )
+    for (const [index, source] of nativeCandidates.entries()) {
+      if (!isSelectableWindowSource(source, localWindowSourceIds)) {
+        ++droppedUnparsableId
+        continue
+      }
+      const token = randomUUID()
+      sourceIds.set(token, source.id)
+      candidates.push({
+        token,
+        title: source.title,
+        appName: source.appName?.trim() || null,
+        appIconDataUrl: nativeIcons[index] ?? null,
       })
     }
     active.sourceIds = sourceIds
 
-    // 聚合计数，不含窗口标题、HWND、PID 或可执行文件路径。enumerated 与 selectable 的
-    // 差值决定后续修复方向：若 enumerated 本身就偏小，说明成因在 Chromium 枚举层而非过滤层。
+    // 聚合计数，不含窗口标题、HWND、PID 或可执行文件路径。enumerated 只统计
+    // Chromium 结果，nativeEnumerated/nativeAdded 说明原生补全的规模与可用性。
     this.logger.info('application_audio_picker_sources', {
       enumerated: sources.length,
+      nativeSupported: native.supported,
+      nativeEnumerated: native.windows.length,
+      nativeAdded: nativeCandidates.length,
       selectable: candidates.length,
       droppedUnparsableId,
       droppedLocalWindow,
-      thumbnailEmpty,
       titleEmpty,
       localWindows: localWindowSourceIds.size,
     })

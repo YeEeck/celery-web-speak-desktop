@@ -108,8 +108,8 @@ h1 {
 }
 
 .source {
-  display: grid;
-  grid-template-rows: auto 42px;
+  display: block;
+  height: 56px;
   min-width: 0;
   padding: 0;
   overflow: hidden;
@@ -129,33 +129,13 @@ h1 {
   background: #262b2b;
 }
 
-.thumbnail {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  overflow: hidden;
-  background: #0e0f12;
-}
-
-.thumbnail img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-
-/* 最小化窗口在 Chromium 下拿不到像素，但仍可采集；这里只做提示，不隐藏来源。 */
-.thumbnail-placeholder {
-  color: #7a8087;
-  font-size: 12px;
-}
-
 .source-label {
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
   gap: 9px;
   align-items: center;
-  padding: 8px 10px;
+  height: 100%;
+  padding: 0 10px;
 }
 
 .app-icon {
@@ -171,9 +151,24 @@ h1 {
   background: #3b3e46;
 }
 
+.source-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  align-content: center;
+}
+
 .source-title {
   overflow: hidden;
   font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-app-name {
+  overflow: hidden;
+  color: #969ba4;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
