@@ -190,7 +190,7 @@ desktopCapturer.getSources({
 
 只允许 `window:` source，不请求 `screen`。每次打开选择器重新获取快照，不持久化历史来源。
 
-Electron 43.1.1 的 WGC 枚举实现不返回最小化窗口（实测 `CreateForWindow failed`，`Source is not capturable`），因此另调用既有原生模块的 `enumerateMinimizedWindows()` 补全：`EnumWindows` 只取 `IsIconic(hwnd) == true`、`IsWindowVisible`、有标题、非工具窗口、非 owner、非 DWM cloaked 且不属于本进程的顶层窗口，标题用 `SendMessageTimeoutW` 读取，HWND 以十进制字符串返回。可见窗口仍只由 `desktopCapturer` 提供缩略图与应用图标。
+Electron 43.1.1 的 WGC 枚举实现不返回最小化窗口（实测 `CreateForWindow failed`，`Source is not capturable`），因此另调用既有原生模块的 `enumerateMinimizedWindows()` 补全：`EnumWindows` 只取 `IsIconic(hwnd) == true`、`IsWindowVisible`、有标题、非工具窗口、非 owner、非 DWM cloaked 且不属于本进程的顶层窗口，标题用 `SendMessageTimeoutW` 读取，HWND 以十进制字符串返回；同时返回版本资源中的应用名（`FileDescription`，回退 `ProductName`/文件名）和可执行文件路径，供选择器显示应用名并取应用图标。可见窗口仍只由 `desktopCapturer` 提供缩略图与应用图标。
 
 Windows 上 source ID 格式为：
 
@@ -225,7 +225,7 @@ Main 使用严格解析器取得 HWND。解析结果必须是正整数的十进�
 选择器是主窗口的本地模态 `BrowserWindow`：
 
 - 使用打包的本地 HTML、CSS 和 preload。
-- 以网格展示窗口缩略图、应用图标和窗口标题。
+- 以网格展示窗口缩略图、应用图标和窗口标题；原生补全的最小化窗口额外显示应用名称。应用名称取进程可执行文件的版本资源（`FileDescription`，回退 `ProductName` 或文件名），用于窗口标题不含应用名时（例如音乐播放器的标题随歌曲变化）辅助辨识；与窗口标题相同则不重复显示。
 - 标题过长时省略，不改变固定缩略图尺寸。
 - 提供取消与“共享音频”操作。
 - 双击来源等价于选中后确认。
